@@ -87,6 +87,7 @@ export default function HomePage() {
             name: t.errName,
             taken: t.errTaken,
             network: t.errNetwork,
+            busy: t.errBusy,
           }
           setError(map[res.error] || t.errNotFound)
           return false

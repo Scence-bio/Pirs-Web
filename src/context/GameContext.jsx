@@ -117,7 +117,9 @@ export function GameProvider({ children }) {
       res = await rooms.join(clean, name)
     } catch (err) {
       warn('join')(err)
-      return { ok: false, error: 'network' }
+      // Firebase allows about 100 new (anonymous) accounts per hour from one IP;
+      // a whole campus behind one address can reach that.
+      return { ok: false, error: err?.code === 'auth/too-many-requests' ? 'busy' : 'network' }
     }
     if (!res.ok) return res
     setRoom(res.view)

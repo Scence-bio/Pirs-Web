@@ -174,9 +174,12 @@ function subscribe(pin, session, { onView, onMissing }) {
 
   const start = () => {
     game()
-      .then(({ db, uid, f }) => {
+      .then(async ({ db, uid, f }) => {
         if (!alive) return
-        syncServerClock()
+        // Timers need the clock offset before the first view: on a fresh page
+        // a phone that runs ahead would otherwise see the question as over.
+        await syncServerClock()
+        if (!alive) return
         stops.push(
           f.onSnapshot(
             refs.room(f, db, pin),
@@ -349,12 +352,17 @@ async function deleteInBatches(f, db, docRefs) {
 }
 
 async function leave(pin, session, lastStatus) {
-  const { db, f } = await game()
   if (session.role === 'player') {
     // After the game starts a seat stays, so scores and results stay whole.
-    if (lastStatus === 'lobby') await f.deleteDoc(refs.player(f, db, pin, session.playerId))
+    if (lastStatus !== 'lobby') return
+    const { db, f } = await game()
+    await f.deleteDoc(refs.player(f, db, pin, session.playerId))
     return
   }
+  // The host closes the room only before the game or after it. Leaving while
+  // the room is still loading (state unknown) must not end a running game.
+  if (lastStatus !== 'lobby' && lastStatus !== 'finished') return
+  const { db, f } = await game()
   const [answers, players] = await Promise.all([
     f.getDocs(refs.answers(f, db, pin)),
     f.getDocs(refs.players(f, db, pin)),

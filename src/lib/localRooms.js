@@ -207,9 +207,10 @@ async function join(pin, rawName) {
   return { ...outcome, view: next }
 }
 
-async function leave(pin, session) {
+async function leave(pin, session, lastStatus) {
   if (session.role === 'host') {
-    removeRoom(pin)
+    // Same rule as the cloud rooms: never end a game that may be running.
+    if (lastStatus === 'lobby' || lastStatus === 'finished') removeRoom(pin)
     return
   }
   update(pin, (r) => {
