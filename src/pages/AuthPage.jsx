@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import { useLocale } from '../i18n/LocaleContext'
 import { useAuth } from '../context/AuthContext'
+import BrandMark from '../components/BrandMark'
 import LangSwitch from '../components/LangSwitch'
 
 function GoogleIcon() {
@@ -100,7 +101,7 @@ export default function AuthPage() {
     <div className="auth-screen">
       <header className="home-top">
         <Link to="/" className="brand-lockup">
-          <span className="brand-mark">؟</span>
+          <BrandMark />
           <span className="brand-name">{t.brand}</span>
         </Link>
         <LangSwitch />

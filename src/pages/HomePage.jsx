@@ -6,6 +6,7 @@ import { useGame } from '../context/GameContext'
 import { QUIZZES, quizTimeRange } from '../data/quizzes'
 import { listUserQuizzes, removeUserQuiz } from '../lib/quizStore'
 import { localize, normalizeDigits, toEasternDigits } from '../utils/format'
+import BrandMark from '../components/BrandMark'
 import LangSwitch from '../components/LangSwitch'
 import MakerIcon from '../components/MakerIcon'
 import ProfileMenu from '../components/ProfileMenu'
@@ -240,7 +241,7 @@ export default function HomePage() {
     <div className="home-screen">
       <header className="home-top">
         <div className="brand-lockup">
-          <span className="brand-mark">؟</span>
+          <BrandMark />
           <span className="brand-name">{t.brand}</span>
         </div>
         <div className="home-header-actions">

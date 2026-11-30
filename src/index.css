@@ -425,16 +425,27 @@ a {
   min-width: 0;
 }
 
-.brand-mark {
+.brand-mark,
+.brand-mark-img {
   width: 38px;
   height: 38px;
   border-radius: 10px;
+  flex-shrink: 0;
+  display: block;
+}
+
+.brand-mark {
   background: var(--accent);
   color: #3b2200;
   display: grid;
   place-items: center;
   font-weight: 900;
   font-size: 1.2rem;
+}
+
+.brand-mark-img {
+  object-fit: cover;
+  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.18);
 }
 
 .brand-name {
@@ -1576,10 +1587,14 @@ html.kb-open .join-hero {
     gap: 0.4rem;
   }
 
-  .brand-mark {
+  .brand-mark,
+  .brand-mark-img {
     width: 32px;
     height: 32px;
     border-radius: 8px;
+  }
+
+  .brand-mark {
     font-size: 1.05rem;
   }
 

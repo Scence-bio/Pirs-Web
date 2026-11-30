@@ -7,6 +7,7 @@ import { ANSWER_SHAPES, clampQuestionTime } from '../data/quizzes'
 import { buildQuizFromForm } from '../data/customQuizzes'
 import { saveUserQuiz } from '../lib/quizStore'
 import { toEasternDigits } from '../utils/format'
+import BrandMark from '../components/BrandMark'
 import LangSwitch from '../components/LangSwitch'
 import MakerIcon from '../components/MakerIcon'
 import ProfileMenu from '../components/ProfileMenu'
@@ -131,7 +132,7 @@ export default function CreateQuizPage() {
     <div className="create-screen">
       <header className="home-top">
         <Link to="/" className="brand-lockup">
-          <span className="brand-mark">؟</span>
+          <BrandMark />
           <span className="brand-name">{t.brand}</span>
         </Link>
         <div className="home-header-actions">
