@@ -119,6 +119,7 @@ export default function CreateQuizPage() {
       if (!quiz) return
       const pin = await hostGame(quiz.id, quiz)
       if (pin) navigate('/lobby')
+      else setError(t.errHost)
     } catch (err) {
       setError(err.message || t.errSaveFailed)
     } finally {

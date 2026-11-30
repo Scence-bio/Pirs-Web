@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { toEasternDigits } from '../utils/format'
 import { useLocale } from '../i18n/LocaleContext'
 import { playTick, playTimesUp } from '../lib/sound'
+import { serverNow } from '../lib/serverClock'
 
 export default function TimerRing({ startedAt, timeLimit, onExpire, sound = false }) {
   const { locale } = useLocale()
@@ -23,7 +24,7 @@ export default function TimerRing({ startedAt, timeLimit, onExpire, sound = fals
 
     let raf = 0
     const tick = () => {
-      const elapsed = (Date.now() - startedAt) / 1000
+      const elapsed = (serverNow() - startedAt) / 1000
       const remain = Math.max(0, timeLimit - elapsed)
       const whole = Math.ceil(remain)
 

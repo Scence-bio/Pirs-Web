@@ -4,6 +4,7 @@ import { useLocale } from '../i18n/LocaleContext'
 import { useGame } from '../context/GameContext'
 import { joinUrlForPin, localize, toEasternDigits } from '../utils/format'
 import { unlockAudio } from '../lib/sound'
+import GameLoading from '../components/GameLoading'
 import LangSwitch from '../components/LangSwitch'
 
 export default function LobbyPage() {
@@ -23,7 +24,8 @@ export default function LobbyPage() {
     }
   }, [room, session, navigate])
 
-  if (!session || !room) return <Navigate to="/" replace />
+  if (!session) return <Navigate to="/" replace />
+  if (!room) return <GameLoading />
 
   const isHost = session.role === 'host'
   const title = localize(room.quiz.title, locale)
@@ -114,7 +116,9 @@ export default function LobbyPage() {
               setStarting(true)
               unlockAudio()
               Promise.resolve(startQuestion())
-                .then(() => navigate('/host'))
+                .then((ok) => {
+                  if (ok) navigate('/host')
+                })
                 .finally(() => setStarting(false))
             }}
           >

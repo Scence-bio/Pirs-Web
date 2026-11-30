@@ -1,0 +1,73 @@
+import { getGameFirebase, hasFirebase } from './firebase'
+
+/**
+ * Question timers run on the Firestore server clock. Phone clocks are often
+ * seconds (sometimes minutes) off, and a timer computed from the host's clock
+ * on another device would end early or late. `serverNow()` is this device's
+ * best estimate of the server time.
+ */
+
+const RESYNC_AFTER_MS = 5 * 60 * 1000
+
+let offsetMs = 0
+let lastSync = 0
+let inflight = null
+
+export function serverNow() {
+  return Date.now() + offsetMs
+}
+
+/**
+ * A timestamp the server has already committed cannot lie in the future, so
+ * every one we receive is a lower bound for the server clock.
+ */
+export function noteServerTime(ms) {
+  if (!Number.isFinite(ms)) return
+  const floor = ms - Date.now()
+  if (floor > offsetMs) offsetMs = floor
+}
+
+async function measureOffset() {
+  const [{ db, auth }, { doc, getDocFromServer, serverTimestamp, setDoc }] = await Promise.all([
+    getGameFirebase(),
+    import('firebase/firestore'),
+  ])
+  const ref = doc(db, 'clocks', auth.currentUser.uid)
+  let best = null
+  // The first round trip also opens the connection, so take the faster sample.
+  for (let i = 0; i < 2; i++) {
+    const sent = Date.now()
+    await setDoc(ref, { at: serverTimestamp() })
+    const acked = Date.now()
+    const snap = await getDocFromServer(ref)
+    const at = snap.get('at')?.toMillis?.()
+    if (!Number.isFinite(at)) continue
+    const rtt = acked - sent
+    if (!best || rtt < best.rtt) best = { rtt, offset: at - (sent + acked) / 2 }
+  }
+  return best ? best.offset : null
+}
+
+export function syncServerClock({ force = false } = {}) {
+  if (!hasFirebase) return Promise.resolve(0)
+  if (inflight) return inflight
+  if (!force && lastSync && Date.now() - lastSync < RESYNC_AFTER_MS) {
+    return Promise.resolve(offsetMs)
+  }
+  inflight = measureOffset()
+    .then((offset) => {
+      if (offset !== null) {
+        offsetMs = offset
+        lastSync = Date.now()
+      }
+      return offsetMs
+    })
+    .catch((err) => {
+      console.warn('[clock]', err?.message)
+      return offsetMs
+    })
+    .finally(() => {
+      inflight = null
+    })
+  return inflight
+}

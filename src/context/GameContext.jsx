@@ -1,291 +1,172 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
-import { questionTimeLimit, scoreAnswer } from '../data/quizzes'
+import { questionTimeLimit } from '../data/quizzes'
 import { findQuiz } from '../lib/quizStore'
-import { readLocalRoom, readRoom, subscribeRoom, updateRoomDoc, writeRoom } from '../lib/roomStore'
+import { rooms } from '../lib/roomStore'
+import { serverNow, syncServerClock } from '../lib/serverClock'
 import { useAuth } from './AuthContext'
 
 const GameContext = createContext(null)
 const SESSION_KEY = 'pirs-session'
 
-function makePin() {
-  return String(Math.floor(100000 + Math.random() * 900000))
-}
-
-function makeId() {
-  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
-}
-
 function loadSession() {
   try {
-    return JSON.parse(localStorage.getItem(SESSION_KEY) || 'null')
+    const s = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null')
+    if (!s || (s.role !== 'host' && s.role !== 'player')) return null
+    if (!/^\d{6}$/.test(String(s.pin)) || !s.playerId) return null
+    return s
   } catch {
     return null
   }
 }
 
 function saveSession(session) {
-  if (!session) localStorage.removeItem(SESSION_KEY)
-  else localStorage.setItem(SESSION_KEY, JSON.stringify(session))
+  try {
+    if (!session) localStorage.removeItem(SESSION_KEY)
+    else localStorage.setItem(SESSION_KEY, JSON.stringify(session))
+  } catch {
+    /* storage unavailable */
+  }
 }
+
+const warn = (label) => (err) => console.warn(`[${label}]`, err?.message || err)
 
 export function GameProvider({ children }) {
   const { user } = useAuth()
   const [session, setSession] = useState(loadSession)
-  const [room, setRoom] = useState(() => (session?.pin ? readLocalRoom(session.pin) : null))
-  const roomRawRef = useRef(room ? JSON.stringify(room) : '')
-
-  const applyRoom = useCallback((next) => {
-    if (!next) {
-      if (roomRawRef.current) {
-        roomRawRef.current = ''
-        setRoom(null)
-      }
-      return
-    }
-    const raw = JSON.stringify(next)
-    if (raw === roomRawRef.current) return
-    try {
-      const prev = roomRawRef.current ? JSON.parse(roomRawRef.current) : null
-      // Ignore stale snapshots that would rewind a newer local/tx write
-      if (prev?.updatedAt && next.updatedAt && next.updatedAt < prev.updatedAt) return
-    } catch {
-      /* ignore */
-    }
-    roomRawRef.current = raw
-    setRoom(next)
-  }, [])
+  const [room, setRoom] = useState(() => (session ? rooms.peek(session.pin) : null))
+  const sessionRef = useRef(session)
+  const roomRef = useRef(room)
+  const scoringRef = useRef('')
 
   useEffect(() => {
+    sessionRef.current = session
     saveSession(session)
   }, [session])
 
   useEffect(() => {
-    if (!session?.pin) return undefined
-    const pin = session.pin
-    readRoom(pin).then((r) => r && applyRoom(r)).catch(() => {})
-    return subscribeRoom(pin, applyRoom)
-  }, [session?.pin, applyRoom])
+    roomRef.current = room
+  }, [room])
 
-  const persistRoom = useCallback(
-    async (next) => {
-      const raw = await writeRoom(next, user?.id || next.hostUserId || null)
-      roomRawRef.current = typeof raw === 'string' ? raw : JSON.stringify(next)
-      setRoom(next)
-      return next
-    },
-    [user?.id],
-  )
+  const pin = session?.pin
+  const role = session?.role
+  const playerId = session?.playerId
 
-  const updateRoom = useCallback(
-    async (pin, updater) => {
-      const next = await updateRoomDoc(pin, updater, user?.id || null)
-      if (!next) return null
-      roomRawRef.current = JSON.stringify(next)
-      setRoom(next)
-      return next
-    },
-    [user?.id],
-  )
+  useEffect(() => {
+    if (!pin) return undefined
+    return rooms.subscribe(
+      pin,
+      { role, playerId },
+      {
+        onView: (view) => {
+          if (view?.pin === pin) setRoom(view)
+        },
+        onMissing: () => {
+          const last = roomRef.current
+          // A finished game stays on screen after the host closes the room.
+          if (last?.pin === pin && last.status === 'finished') return
+          setSession((s) => (s?.pin === pin ? null : s))
+          setRoom((r) => (r?.pin === pin ? null : r))
+        },
+      },
+    )
+  }, [pin, role, playerId])
+
+  // Phones adjust their clocks while asleep; re-measure when the page returns.
+  useEffect(() => {
+    if (!pin) return undefined
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') syncServerClock()
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => document.removeEventListener('visibilitychange', onVisible)
+  }, [pin])
+
+  // A host that reloads between showing an answer and saving its points
+  // finishes the scoring here.
+  useEffect(() => {
+    if (role !== 'host' || !room) return
+    if (room.status !== 'reveal' && room.status !== 'leaderboard' && room.status !== 'finished') return
+    if ((room.scoredIndex ?? -1) >= room.questionIndex) return
+    const tag = `${room.pin}:${room.questionIndex}`
+    if (scoringRef.current === tag) return
+    scoringRef.current = tag
+    rooms.ensureScored(room.pin).catch(warn('score'))
+  }, [role, room])
 
   const hostGame = useCallback(
     async (quizId, quizOverride = null) => {
-      const quiz = quizOverride || (await findQuiz(quizId, user))
-      if (!quiz) return null
-      const pin = makePin()
-      const hostId = makeId()
-      const next = {
-        pin,
-        hostId,
-        hostUserId: user?.id || null,
-        quizId: quiz.id,
-        quiz,
-        status: 'lobby',
-        questionIndex: 0,
-        questionStartedAt: null,
-        players: [],
-        answers: {},
-        soundEnabled: quiz.soundEnabled !== false,
-        createdAt: Date.now(),
+      try {
+        const quiz = quizOverride || (await findQuiz(quizId, user))
+        if (!quiz) return null
+        const { pin: newPin, view } = await rooms.createRoom({ quiz })
+        setRoom(view)
+        setSession({ role: 'host', pin: newPin, playerId: 'host', name: user?.displayName || 'Host' })
+        return newPin
+      } catch (err) {
+        warn('host')(err)
+        return null
       }
-      await persistRoom(next)
-      setSession({ role: 'host', pin, playerId: hostId, name: user?.displayName || 'Host' })
-      return pin
     },
-    [user, persistRoom],
+    [user],
   )
 
-  const joinGame = useCallback(
-    async (pin, name) => {
-      const clean = String(pin).trim()
-      const current = (await readRoom(clean)) || readLocalRoom(clean)
-      if (!current) return { ok: false, error: 'not_found' }
-      if (current.status !== 'lobby') return { ok: false, error: 'started' }
-      const trimmed = name.trim().slice(0, 16)
-      if (!trimmed) return { ok: false, error: 'name' }
+  const joinGame = useCallback(async (rawPin, name) => {
+    const clean = String(rawPin).trim()
+    let res
+    try {
+      res = await rooms.join(clean, name)
+    } catch (err) {
+      warn('join')(err)
+      return { ok: false, error: 'network' }
+    }
+    if (!res.ok) return res
+    setRoom(res.view)
+    setSession({ role: 'player', pin: clean, playerId: res.playerId, name: res.name })
+    return { ok: true, pin: clean, rejoined: Boolean(res.rejoined) }
+  }, [])
 
-      const resume = (player) => {
-        setSession({ role: 'player', pin: clean, playerId: player.id, name: player.name })
-        return { ok: true, pin: clean, rejoined: true }
-      }
-
-      // Refresh / StrictMode / deep-link: resume instead of duplicating
-      const byUser = user?.id ? current.players.find((p) => p.userId === user.id) : null
-      if (byUser) return resume(byUser)
-      const byName = current.players.find((p) => p.name.toLowerCase() === trimmed.toLowerCase())
-      if (byName) {
-        if (!byName.userId || byName.userId === user?.id) return resume(byName)
-        return { ok: false, error: 'taken' }
-      }
-
-      const playerId = makeId()
-      const player = {
-        id: playerId,
-        name: trimmed,
-        score: 0,
-        userId: user?.id || null,
-      }
-
-      let outcome = { ok: true, pin: clean, playerId }
-      await updateRoom(clean, (r) => {
-        if (r.status !== 'lobby') {
-          outcome = { ok: false, error: 'started' }
-          return r
-        }
-        const seated =
-          (user?.id && r.players.find((p) => p.userId === user.id)) ||
-          r.players.find((p) => p.name.toLowerCase() === trimmed.toLowerCase())
-        if (seated) {
-          if (seated.userId && user?.id && seated.userId !== user.id) {
-            outcome = { ok: false, error: 'taken' }
-            return r
-          }
-          outcome = { ok: true, pin: clean, playerId: seated.id, rejoined: true, name: seated.name }
-          return r
-        }
-        return { ...r, players: [...r.players, player] }
-      })
-
-      if (!outcome.ok) return outcome
-      setSession({
-        role: 'player',
-        pin: clean,
-        playerId: outcome.playerId,
-        name: outcome.name || trimmed,
-      })
-      return { ok: true, pin: clean, rejoined: Boolean(outcome.rejoined) }
-    },
-    [updateRoom, user],
-  )
+  /** Runs a host action; resolves to false when it failed. */
+  const asHost = useCallback((action) => {
+    const s = sessionRef.current
+    if (s?.role !== 'host') return Promise.resolve(false)
+    return action(s.pin).then(
+      () => true,
+      (err) => {
+        warn('host')(err)
+        return false
+      },
+    )
+  }, [])
 
   const setSoundEnabled = useCallback(
-    (enabled) => {
-      if (!session || session.role !== 'host') return
-      updateRoom(session.pin, (r) => {
-        if (!r) return r
-        const next = Boolean(enabled)
-        if (r.soundEnabled === next) return r
-        return { ...r, soundEnabled: next }
-      })
-    },
-    [session, updateRoom],
+    (enabled) => asHost((p) => rooms.setSound(p, Boolean(enabled))),
+    [asHost],
   )
+  const startQuestion = useCallback(() => asHost(rooms.startQuestion), [asHost])
+  const revealAnswers = useCallback(() => asHost(rooms.reveal), [asHost])
+  const showLeaderboard = useCallback(() => asHost(rooms.showLeaderboard), [asHost])
+  const nextQuestion = useCallback(() => asHost(rooms.nextQuestion), [asHost])
 
-  const startQuestion = useCallback(() => {
-    if (!session || session.role !== 'host') return
-    updateRoom(session.pin, (r) => {
-      if (!r || r.status !== 'lobby') return r
-      return {
-        ...r,
-        status: 'question',
-        questionStartedAt: Date.now(),
-        answers: { ...r.answers, [r.questionIndex]: r.answers[r.questionIndex] || {} },
-      }
-    })
-  }, [session, updateRoom])
-
-  const revealAnswers = useCallback(() => {
-    if (!session || session.role !== 'host') return
-    updateRoom(session.pin, (r) => {
-      if (!r || r.status !== 'question') return r
-      const q = r.quiz.questions[r.questionIndex]
-      const round = r.answers[r.questionIndex] || {}
-      const players = r.players.map((p) => {
-        const ans = round[p.id]
-        if (!ans || ans.choice !== q.correct) return p
-        const points = scoreAnswer(ans.timeMs, questionTimeLimit(r.quiz, q))
-        return { ...p, score: p.score + points }
-      })
-      return { ...r, status: 'reveal', players }
-    })
-  }, [session, updateRoom])
-
-  const showLeaderboard = useCallback(() => {
-    if (!session || session.role !== 'host') return
-    updateRoom(session.pin, (r) => {
-      if (!r || r.status !== 'reveal') return r
-      return { ...r, status: 'leaderboard' }
-    })
-  }, [session, updateRoom])
-
-  const nextQuestion = useCallback(() => {
-    if (!session || session.role !== 'host') return
-    updateRoom(session.pin, (r) => {
-      if (!r || (r.status !== 'leaderboard' && r.status !== 'reveal')) return r
-      const nextIndex = r.questionIndex + 1
-      if (nextIndex >= r.quiz.questions.length) {
-        return { ...r, status: 'finished' }
-      }
-      return {
-        ...r,
-        questionIndex: nextIndex,
-        status: 'question',
-        questionStartedAt: Date.now(),
-        answers: { ...r.answers, [nextIndex]: {} },
-      }
-    })
-  }, [session, updateRoom])
-
-  const submitAnswer = useCallback(
-    (choice) => {
-      if (!session || session.role !== 'player') return
-      // Validate inside updater so late/race taps after time-up are dropped
-      updateRoom(session.pin, (r) => {
-        if (!r || r.status !== 'question') return r
-        const qi = r.questionIndex
-        if (r.answers?.[qi]?.[session.playerId]) return r
-        const started = r.questionStartedAt || 0
-        const limitMs = questionTimeLimit(r.quiz, qi) * 1000
-        const timeMs = Date.now() - started
-        if (!started || timeMs >= limitMs) return r
-        return {
-          ...r,
-          answers: {
-            ...r.answers,
-            [qi]: {
-              ...(r.answers[qi] || {}),
-              [session.playerId]: { choice, timeMs },
-            },
-          },
-        }
-      })
-    },
-    [session, updateRoom],
-  )
+  const submitAnswer = useCallback((choice) => {
+    const s = sessionRef.current
+    const r = roomRef.current
+    if (s?.role !== 'player' || !r || r.pin !== s.pin || r.status !== 'question') return
+    const qi = r.questionIndex
+    if (r.answers?.[qi]?.[s.playerId]) return
+    const limitMs = questionTimeLimit(r.quiz, qi) * 1000
+    if (!r.questionStartedAt || serverNow() - r.questionStartedAt >= limitMs) return
+    rooms.submitAnswer(s.pin, s, qi, choice).catch(warn('answer'))
+  }, [])
 
   const leaveGame = useCallback(() => {
-    if (session?.role === 'player' && session.pin) {
-      const pin = session.pin
-      const playerId = session.playerId
-      updateRoom(pin, (r) => {
-        if (!r) return r
-        if (!r.players.some((p) => p.id === playerId)) return r
-        return { ...r, players: r.players.filter((p) => p.id !== playerId) }
-      })
+    const s = sessionRef.current
+    const r = roomRef.current
+    if (s?.pin) {
+      rooms.leave(s.pin, s, r?.pin === s.pin ? r.status : null).catch(warn('leave'))
     }
-    roomRawRef.current = ''
     setSession(null)
     setRoom(null)
-  }, [session, updateRoom])
+  }, [])
 
   const me = useMemo(() => {
     if (!session || !room) return null

@@ -5,7 +5,9 @@ import { useGame } from '../context/GameContext'
 import { questionTimeLimit } from '../data/quizzes'
 import { localize, toEasternDigits } from '../utils/format'
 import { playCorrect, playQuestionStart, playWrong, unlockAudio } from '../lib/sound'
+import { serverNow } from '../lib/serverClock'
 import AnswerGrid from '../components/AnswerGrid'
+import GameLoading from '../components/GameLoading'
 import TimerRing from '../components/TimerRing'
 import Leaderboard from '../components/Leaderboard'
 
@@ -44,7 +46,7 @@ export default function PlayPage() {
     if (!room || room.status !== 'question' || !room.questionStartedAt) return undefined
     const limitMs = questionTimeLimit(room.quiz, room.questionIndex) * 1000
     const check = () => {
-      if (Date.now() - room.questionStartedAt >= limitMs) setTimeUp(true)
+      if (serverNow() - room.questionStartedAt >= limitMs) setTimeUp(true)
     }
     check()
     const id = window.setInterval(check, 200)
@@ -66,6 +68,11 @@ export default function PlayPage() {
       setFeedback('timesUp')
       return
     }
+    // An answer still on its way may yet be refused as late; wait for the server.
+    if (myAnswer.pending) {
+      setFeedback('pending')
+      return
+    }
     const q = room.quiz.questions[room.questionIndex]
     const kind = myAnswer.choice === q.correct ? 'correct' : 'wrong'
     setFeedback(kind)
@@ -76,7 +83,8 @@ export default function PlayPage() {
     }
   }, [room?.status, room?.questionIndex, room?.soundEnabled, room?.quiz, myAnswer])
 
-  if (!session || session.role !== 'player' || !room) return <Navigate to="/" replace />
+  if (!session || session.role !== 'player') return <Navigate to="/" replace />
+  if (!room) return <GameLoading />
 
   const q = room.quiz.questions[room.questionIndex]
   const options = localize(q.options, locale)
@@ -133,7 +141,9 @@ export default function PlayPage() {
               ? t.correct
               : feedback === 'wrong'
                 ? t.wrong
-                : t.timesUp}
+                : feedback === 'pending'
+                  ? t.waitingReveal
+                  : t.timesUp}
           </h2>
           <AnswerGrid
             options={options}

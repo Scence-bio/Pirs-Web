@@ -154,6 +154,18 @@ a {
   animation: spin 0.7s linear infinite;
 }
 
+.game-loading {
+  min-height: var(--app-height);
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 20px;
+}
+
+.game-loading .route-fallback {
+  min-height: 0;
+}
+
 @keyframes spin {
   to {
     transform: rotate(360deg);

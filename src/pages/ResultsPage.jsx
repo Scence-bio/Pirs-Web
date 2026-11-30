@@ -2,6 +2,7 @@ import { Navigate, useNavigate } from 'react-router-dom'
 import { useLocale } from '../i18n/LocaleContext'
 import { useGame } from '../context/GameContext'
 import { localize } from '../utils/format'
+import GameLoading from '../components/GameLoading'
 import Leaderboard from '../components/Leaderboard'
 import LangSwitch from '../components/LangSwitch'
 
@@ -10,7 +11,8 @@ export default function ResultsPage() {
   const { session, room, leaveGame } = useGame()
   const navigate = useNavigate()
 
-  if (!session || !room) return <Navigate to="/" replace />
+  if (!session) return <Navigate to="/" replace />
+  if (!room) return <GameLoading />
 
   return (
     <div className="results-screen">

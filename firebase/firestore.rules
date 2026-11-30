@@ -1,6 +1,39 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function roomPath(pin) {
+      return /databases/$(database)/documents/rooms/$(pin);
+    }
+
+    function isHost(pin) {
+      return signedIn() && get(roomPath(pin)).data.hostUid == request.auth.uid;
+    }
+
+    // Documents carry expireAt for the TTL policy; clients may not keep them for long.
+    function validExpiry(t) {
+      return t is timestamp && t <= request.time + duration.value(3, 'd');
+    }
+
+    function roomFields() {
+      return ['pin', 'hostUid', 'quizId', 'quiz', 'status', 'questionIndex',
+        'questionStartedAt', 'questionTimeMs', 'revealed', 'scores', 'scoredIndex',
+        'soundEnabled', 'createdAt', 'expireAt'];
+    }
+
+    // An answer is accepted only for the running question, until its time
+    // limit plus 2 s for network delay (REVEAL_DELAY_MS in the app stays below this).
+    function answerWindowOpen(room, qi) {
+      return room.status == 'question'
+        && room.questionIndex == qi
+        && room.questionStartedAt is timestamp
+        && request.time < room.questionStartedAt + duration.value(room.questionTimeMs + 2000, 'ms');
+    }
+
     match /quizzes/{quizId} {
       allow read: if request.auth != null && resource.data.ownerId == request.auth.uid;
       allow create, update: if request.auth != null
@@ -8,9 +41,101 @@ service cloud.firestore {
       allow delete: if request.auth != null && resource.data.ownerId == request.auth.uid;
     }
 
-    // Live game rooms — join by PIN (public read/write of payload)
+    // Each device writes the server time here to measure its clock offset.
+    match /clocks/{uid} {
+      allow get: if signedIn() && request.auth.uid == uid;
+      allow create, update: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['at'])
+        && request.resource.data.at == request.time;
+    }
+
+    // Live game rooms: anyone with the PIN may read one; only its host writes it.
     match /rooms/{pin} {
-      allow read, write: if true;
+      allow get: if signedIn();
+
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(roomFields())
+        && request.resource.data.pin == pin
+        && request.resource.data.hostUid == request.auth.uid
+        && request.resource.data.status == 'lobby'
+        && request.resource.data.questionIndex == 0
+        && request.resource.data.scoredIndex == -1
+        && request.resource.data.scores is map
+        && request.resource.data.scores.size() == 0
+        && request.resource.data.revealed is map
+        && request.resource.data.revealed.size() == 0
+        && request.resource.data.quiz is map
+        && request.resource.data.quiz.questions is list
+        && request.resource.data.quiz.questions.size() > 0
+        && request.resource.data.quiz.questions.size() <= 200
+        && request.resource.data.createdAt == request.time
+        && validExpiry(request.resource.data.expireAt);
+
+      allow update: if signedIn()
+        && resource.data.hostUid == request.auth.uid
+        && request.resource.data.keys().hasOnly(roomFields())
+        && request.resource.data.diff(resource.data).unchangedKeys()
+          .hasAll(['pin', 'hostUid', 'quizId', 'quiz', 'createdAt', 'expireAt'])
+        && request.resource.data.status in ['lobby', 'question', 'reveal', 'leaderboard', 'finished']
+        && request.resource.data.questionIndex is int
+        && request.resource.data.questionIndex >= 0
+        && request.resource.data.questionIndex < request.resource.data.quiz.questions.size()
+        && request.resource.data.questionTimeMs is int
+        && request.resource.data.questionTimeMs <= 120000
+        && (request.resource.data.questionStartedAt == resource.data.questionStartedAt
+          || request.resource.data.questionStartedAt == request.time);
+
+      allow delete: if signedIn() && resource.data.hostUid == request.auth.uid;
+
+      // The correct answers; players see each one only when the host reveals it.
+      match /secret/{docId} {
+        allow get: if isHost(pin);
+        allow create: if signedIn()
+          && getAfter(roomPath(pin)).data.hostUid == request.auth.uid
+          && request.resource.data.keys().hasOnly(['correct', 'expireAt'])
+          && request.resource.data.correct is list
+          && validExpiry(request.resource.data.expireAt);
+        allow delete: if isHost(pin);
+      }
+
+      // One seat per nickname (the id comes from the name), owned by the device that took it.
+      match /players/{playerId} {
+        allow get, list: if signedIn();
+        allow create: if signedIn()
+          && playerId.size() <= 200
+          && request.resource.data.keys().hasOnly(['uid', 'name', 'joinedAt', 'expireAt'])
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.name is string
+          && request.resource.data.name.size() > 0
+          && request.resource.data.name.size() <= 32
+          && request.resource.data.joinedAt == request.time
+          && validExpiry(request.resource.data.expireAt)
+          && get(roomPath(pin)).data.status == 'lobby';
+        allow delete: if signedIn()
+          && (resource.data.uid == request.auth.uid || isHost(pin));
+      }
+
+      // One answer per player and question. It cannot be changed, its time is
+      // the server's, and only its author and the host can read it.
+      match /answers/{answerId} {
+        allow get: if signedIn()
+          && (resource == null || resource.data.uid == request.auth.uid || isHost(pin));
+        allow list: if isHost(pin);
+        allow create: if signedIn()
+          && request.resource.data.keys().hasOnly(['qi', 'playerId', 'uid', 'choice', 'answeredAt', 'expireAt'])
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.qi is int
+          && request.resource.data.playerId is string
+          && answerId == string(request.resource.data.qi) + '_' + request.resource.data.playerId
+          && request.resource.data.choice is int
+          && request.resource.data.choice >= 0
+          && request.resource.data.choice < 4
+          && request.resource.data.answeredAt == request.time
+          && validExpiry(request.resource.data.expireAt)
+          && get(/databases/$(database)/documents/rooms/$(pin)/players/$(request.resource.data.playerId)).data.uid == request.auth.uid
+          && answerWindowOpen(get(roomPath(pin)).data, request.resource.data.qi);
+        allow delete: if isHost(pin);
+      }
     }
   }
 }

@@ -5,7 +5,9 @@ import { useGame } from '../context/GameContext'
 import { questionTimeLimit } from '../data/quizzes'
 import { localize, toEasternDigits } from '../utils/format'
 import { playQuestionStart, unlockAudio } from '../lib/sound'
+import { REVEAL_DELAY_MS } from '../lib/roomModel'
 import AnswerGrid from '../components/AnswerGrid'
+import GameLoading from '../components/GameLoading'
 import TimerRing from '../components/TimerRing'
 import Leaderboard from '../components/Leaderboard'
 
@@ -22,6 +24,7 @@ export default function HostPage() {
   } = useGame()
   const navigate = useNavigate()
   const lastStartRef = useRef(null)
+  const revealTimerRef = useRef(0)
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
@@ -39,14 +42,21 @@ export default function HostPage() {
     }
   }, [room?.status, room?.questionStartedAt, room?.soundEnabled])
 
-  const onExpire = useCallback(() => {
-    // Always attempt reveal on timer end; updater no-ops if already revealed
-    if (busy) return
-    setBusy(true)
-    Promise.resolve(revealAnswers()).finally(() => setBusy(false))
-  }, [revealAnswers, busy])
+  // A pending auto-reveal belongs to one question only.
+  useEffect(() => () => clearTimeout(revealTimerRef.current), [room?.questionStartedAt])
 
-  if (!session || session.role !== 'host' || !room) return <Navigate to="/" replace />
+  const onExpire = useCallback(() => {
+    // Answers tapped just before the end are still travelling; reveal a moment
+    // later. Revealing is a no-op if the host already did it.
+    clearTimeout(revealTimerRef.current)
+    revealTimerRef.current = window.setTimeout(() => {
+      setBusy(true)
+      Promise.resolve(revealAnswers()).finally(() => setBusy(false))
+    }, REVEAL_DELAY_MS)
+  }, [revealAnswers])
+
+  if (!session || session.role !== 'host') return <Navigate to="/" replace />
+  if (!room) return <GameLoading />
 
   const q = room.quiz.questions[room.questionIndex]
   const options = localize(q.options, locale)
@@ -149,8 +159,8 @@ export default function HostPage() {
                 unlockAudio()
                 setBusy(true)
                 Promise.resolve(nextQuestion())
-                  .then(() => {
-                    if (isLast) navigate('/results')
+                  .then((ok) => {
+                    if (ok && isLast) navigate('/results')
                   })
                   .finally(() => setBusy(false))
               }}

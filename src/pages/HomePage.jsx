@@ -20,6 +20,8 @@ export default function HomePage() {
   const [name, setName] = useState(() => localStorage.getItem('pirs-nick') || '')
   const [error, setError] = useState('')
   const [joining, setJoining] = useState(false)
+  const [hosting, setHosting] = useState(false)
+  const [hostError, setHostError] = useState('')
   const [myQuizzes, setMyQuizzes] = useState([])
   const [loadingQuizzes, setLoadingQuizzes] = useState(false)
   const pinRef = useRef(null)
@@ -84,6 +86,7 @@ export default function HomePage() {
             started: t.errStarted,
             name: t.errName,
             taken: t.errTaken,
+            network: t.errNetwork,
           }
           setError(map[res.error] || t.errNotFound)
           return false
@@ -134,8 +137,16 @@ export default function HomePage() {
   }, [user?.displayName, attemptJoin, session, navigate, clearPinFromUrl])
 
   async function onHost(quizId) {
-    const gamePin = await hostGame(quizId)
-    if (gamePin) navigate('/lobby')
+    if (hosting) return
+    setHosting(true)
+    setHostError('')
+    try {
+      const gamePin = await hostGame(quizId)
+      if (gamePin) navigate('/lobby')
+      else setHostError(t.errHost)
+    } finally {
+      setHosting(false)
+    }
   }
 
   async function onDelete(e, id) {
@@ -192,7 +203,12 @@ export default function HomePage() {
   function renderQuizCard(quiz, { deletable } = {}) {
     return (
       <div key={quiz.id} className="quiz-card-wrap">
-        <button type="button" className="quiz-card" onClick={() => onHost(quiz.id)}>
+        <button
+          type="button"
+          className="quiz-card"
+          disabled={hosting}
+          onClick={() => onHost(quiz.id)}
+        >
           <h3>{localize(quiz.title, locale)}</h3>
           <p>{localize(quiz.description, locale)}</p>
           <span className="quiz-meta">
@@ -327,6 +343,12 @@ export default function HomePage() {
               {t.backHome}
             </button>
           </div>
+
+          {hostError && (
+            <p className="form-error" role="alert">
+              {hostError}
+            </p>
+          )}
 
           <button
             type="button"
