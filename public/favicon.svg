@@ -1,9 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="پرس">
   <rect width="512" height="512" rx="112" fill="#46178F"/>
-  <text x="256" y="290" text-anchor="middle" dominant-baseline="middle"
+  <circle cx="256" cy="236" r="150" fill="none" stroke="#5B2AA8" stroke-width="50"/>
+  <path fill="#FFC107" d="M256 86 A150 150 0 0 0 170 122
+        L198 172 A100 100 0 0 1 256 136 Z"/>
+  <path fill="none" stroke="#FFC107" stroke-width="50" stroke-linecap="butt"
+        d="M170 122 A150 150 0 0 1 256 86"/>
+  <text x="256" y="252" text-anchor="middle" dominant-baseline="middle"
         font-family="Tahoma, 'Segoe UI', 'Noto Sans Arabic', Arial, sans-serif"
-        font-size="280" font-weight="800" fill="#FFFFFF">؟</text>
-  <rect x="318" y="318" width="138" height="138" rx="34" fill="#FFC107"/>
-  <path fill="none" stroke="#2D0B66" stroke-width="28" stroke-linecap="round" stroke-linejoin="round"
-        d="M348 388 l32 34 68-76"/>
+        font-size="210" font-weight="800" fill="#FFFFFF">؟</text>
+  <circle cx="252" cy="378" r="34" fill="#FFC107"/>
 </svg>
