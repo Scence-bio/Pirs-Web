@@ -1,6 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
-  <rect width="64" height="64" rx="14" fill="#46178F"/>
-  <path d="M16 18h32v8H16v-8Zm0 12h20v8H16v-8Zm0 12h28v8H16v-8Z" fill="#FFC107"/>
-  <circle cx="48" cy="44" r="11" fill="#E21B3C"/>
-  <path d="M48 39v10M43 44h10" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="پرس">
+  <rect width="512" height="512" rx="112" fill="#46178F"/>
+  <text x="256" y="290" text-anchor="middle" dominant-baseline="middle"
+        font-family="Tahoma, 'Segoe UI', 'Noto Sans Arabic', Arial, sans-serif"
+        font-size="280" font-weight="800" fill="#FFFFFF">؟</text>
+  <rect x="318" y="318" width="138" height="138" rx="34" fill="#FFC107"/>
+  <path fill="none" stroke="#2D0B66" stroke-width="28" stroke-linecap="round" stroke-linejoin="round"
+        d="M348 388 l32 34 68-76"/>
 </svg>
