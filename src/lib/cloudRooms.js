@@ -1,5 +1,5 @@
 import { questionTimeLimit } from '../data/quizzes'
-import { getGameFirebase } from './firebase'
+import { getFirebase } from './firebase'
 import { noteServerTime, serverNow, syncServerClock } from './serverClock'
 import {
   ROOM_TTL_MS,
@@ -8,6 +8,7 @@ import {
   makePin,
   playerIdForName,
   publicQuiz,
+  randomKey,
   roundPoints,
   withCorrect,
 } from './roomModel'
@@ -15,13 +16,17 @@ import {
 /**
  * Firestore layout (enforced by firebase/firestore.rules):
  *
- *   rooms/{pin}                    written by the host only; the quiz without answers
- *   rooms/{pin}/secret/key         the correct answers, readable by the host only
- *   rooms/{pin}/players/{playerId} one seat per nickname, owned by the player's uid
- *   rooms/{pin}/answers/{qi_id}    one answer per player and question, create-only,
- *                                  stamped with the server time
- *   clocks/{uid}                   round trips for estimating the server clock
+ *   rooms/{pin}                      written by the host's account only; the quiz without answers
+ *   rooms/{pin}/secret/key           the correct answers, readable by the host only
+ *   rooms/{pin}/players/{playerId}   one public seat per nickname
+ *   rooms/{pin}/seatKeys/{playerId}  the seat's secret key, written with the seat; no player reads it
+ *   rooms/{pin}/answers/{qi_key}     one answer per seat and question, named with the seat key,
+ *                                    create-only, stamped with the server time
+ *   rooms/{pin}/leaves/{key}         written by a player leaving the lobby, to prove the seat is theirs
+ *   clocks/{clockId}                 round trips for estimating the server clock
  *
+ * Players have no account. The device that takes a seat keeps its key, and the
+ * rules check every answer against it, so nobody can answer for someone else.
  * Players never write the room document, so many answers arriving at once do
  * not contend, and nobody can change scores or read answers early.
  */
@@ -30,11 +35,58 @@ const STATUSES = new Set(['lobby', 'question', 'reveal', 'leaderboard', 'finishe
 const RETRY_MS = 3000
 // Each delete below costs one rules lookup, and a batch may make 20.
 const DELETE_BATCH = 19
+const SEATS_STORE = 'pirs-seats'
+const SEATS_KEPT = 20
 
-async function game() {
-  const [{ db, auth }, f] = await Promise.all([getGameFirebase(), import('firebase/firestore')])
+async function connect() {
+  const [{ db, auth }, f] = await Promise.all([getFirebase(), import('firebase/firestore')])
+  return { db, auth, f }
+}
+
+/** The host's signed-in account, which owns the room. */
+async function hostAccount() {
+  const { db, auth, f } = await connect()
+  await auth.authStateReady()
   if (!auth.currentUser) throw new Error('not_signed_in')
   return { db, uid: auth.currentUser.uid, f }
+}
+
+/**
+ * Seat keys this device holds. They outlive the game session, so the same name
+ * on the same device can take its seat back after leaving a running game.
+ */
+function readSeats() {
+  try {
+    const seats = JSON.parse(localStorage.getItem(SEATS_STORE) || '[]')
+    return Array.isArray(seats) ? seats : []
+  } catch {
+    return []
+  }
+}
+
+function writeSeats(seats) {
+  try {
+    localStorage.setItem(SEATS_STORE, JSON.stringify(seats.slice(-SEATS_KEPT)))
+  } catch {
+    /* storage unavailable: the key lives only in the session */
+  }
+}
+
+const otherSeat = (pin, playerId) => (s) => s?.pin !== pin || s?.playerId !== playerId
+
+// A PIN can come back for a new room, so a key counts only for the room it was made in.
+function recallSeatKey(pin, playerId, roomCreatedAt) {
+  const seat = readSeats().find((s) => !otherSeat(pin, playerId)(s))
+  return seat && seat.room === roomCreatedAt && /^[0-9a-f]{32}$/.test(seat.key) ? seat.key : null
+}
+
+function rememberSeatKey(pin, playerId, roomCreatedAt, seatKey) {
+  const others = readSeats().filter(otherSeat(pin, playerId))
+  writeSeats([...others, { pin, playerId, room: roomCreatedAt, key: seatKey }])
+}
+
+function forgetSeatKey(pin, playerId) {
+  writeSeats(readSeats().filter(otherSeat(pin, playerId)))
 }
 
 const toMs = (ts) => (ts && typeof ts.toMillis === 'function' ? ts.toMillis() : null)
@@ -43,11 +95,15 @@ const expireAt = (f) => f.Timestamp.fromMillis(serverNow() + ROOM_TTL_MS)
 
 const refs = {
   room: (f, db, pin) => f.doc(db, 'rooms', pin),
-  key: (f, db, pin) => f.doc(db, 'rooms', pin, 'secret', 'key'),
+  secret: (f, db, pin) => f.doc(db, 'rooms', pin, 'secret', 'key'),
   players: (f, db, pin) => f.collection(db, 'rooms', pin, 'players'),
   player: (f, db, pin, id) => f.doc(db, 'rooms', pin, 'players', id),
+  seatKeys: (f, db, pin) => f.collection(db, 'rooms', pin, 'seatKeys'),
+  seatKey: (f, db, pin, id) => f.doc(db, 'rooms', pin, 'seatKeys', id),
+  leaves: (f, db, pin) => f.collection(db, 'rooms', pin, 'leaves'),
+  leave: (f, db, pin, seatKey) => f.doc(db, 'rooms', pin, 'leaves', seatKey),
   answers: (f, db, pin) => f.collection(db, 'rooms', pin, 'answers'),
-  answer: (f, db, pin, qi, playerId) => f.doc(db, 'rooms', pin, 'answers', `${qi}_${playerId}`),
+  answer: (f, db, pin, qi, seatKey) => f.doc(db, 'rooms', pin, 'answers', `${qi}_${seatKey}`),
 }
 
 /** The stored room, or null for documents this version cannot use. */
@@ -69,6 +125,7 @@ function parseRoom(data) {
     scores: data.scores || {},
     scoredIndex: Number.isInteger(data.scoredIndex) ? data.scoredIndex : -1,
     soundEnabled: data.soundEnabled !== false,
+    createdAt: toMs(data.createdAt),
   }
 }
 
@@ -94,11 +151,12 @@ function buildView(room, { players = [], answers = {}, key = null }) {
 const keys = new Map()
 const keyLoads = new Map()
 
+/** The room's correct answers, for the host. */
 function loadKey(pin) {
   if (keys.has(pin)) return Promise.resolve(keys.get(pin))
   if (keyLoads.has(pin)) return keyLoads.get(pin)
-  const load = game()
-    .then(({ db, f }) => f.getDoc(refs.key(f, db, pin)))
+  const load = hostAccount()
+    .then(({ db, f }) => f.getDoc(refs.secret(f, db, pin)))
     .then((snap) => {
       const correct = snap.exists() ? snap.get('correct') : null
       if (!Array.isArray(correct)) throw new Error('answer_key_missing')
@@ -165,7 +223,7 @@ function subscribe(pin, session, { onView, onMissing }) {
           onError('answers'),
         )
       : f.onSnapshot(
-          refs.answer(f, db, pin, wanted, session.playerId),
+          refs.answer(f, db, pin, wanted, session.seatKey),
           { includeMetadataChanges: true },
           (snap) => take(snap.exists() ? [snap] : []),
           onError('answer'),
@@ -173,7 +231,7 @@ function subscribe(pin, session, { onView, onMissing }) {
   }
 
   const start = () => {
-    game()
+    ;(isHost ? hostAccount() : connect())
       .then(async ({ db, uid, f }) => {
         if (!alive) return
         // Timers need the clock offset before the first view: on a fresh page
@@ -230,7 +288,9 @@ function subscribe(pin, session, { onView, onMissing }) {
       })
       .catch((err) => {
         console.warn('[room subscribe]', err.message)
-        if (alive) retryId = window.setTimeout(start, RETRY_MS)
+        // A host who signed out no longer controls the room.
+        if (err.message === 'not_signed_in') missing()
+        else if (alive) retryId = window.setTimeout(start, RETRY_MS)
       })
   }
 
@@ -245,7 +305,7 @@ function subscribe(pin, session, { onView, onMissing }) {
 }
 
 async function createRoom({ quiz }) {
-  const { db, uid, f } = await game()
+  const { db, uid, f } = await hostAccount()
   await syncServerClock()
   const shown = publicQuiz(quiz)
   const correct = answerKey(quiz)
@@ -273,7 +333,7 @@ async function createRoom({ quiz }) {
         createdAt: f.serverTimestamp(),
         expireAt: expires,
       })
-      tx.set(refs.key(f, db, pin), { correct, expireAt: expires })
+      tx.set(refs.secret(f, db, pin), { correct, expireAt: expires })
       return true
     })
     if (!created) continue
@@ -302,45 +362,47 @@ async function createRoom({ quiz }) {
 async function join(pin, rawName) {
   const name = cleanName(rawName)
   if (!name) return { ok: false, error: 'name' }
-  const { db, uid, f } = await game()
+  const { db, f } = await connect()
   const [roomSnap] = await Promise.all([f.getDoc(refs.room(f, db, pin)), syncServerClock()])
   const room = roomSnap.exists() ? parseRoom(roomSnap.data()) : null
   if (!room) return { ok: false, error: 'not_found' }
 
   const playerId = playerIdForName(name)
   const seatRef = refs.player(f, db, pin, playerId)
-  const joined = (seatName, rejoined) => ({
+  const joined = (seatName, seatKey, rejoined) => ({
     ok: true,
     playerId,
     name: seatName,
+    seatKey,
     rejoined,
     view: buildView(room, { players: [{ id: playerId, name: seatName }] }),
   })
 
-  // A seat belongs to the device that took it; the same name elsewhere is taken.
+  // A seat belongs to the device that holds its key; the same name elsewhere is taken.
   const seat = await f.getDoc(seatRef)
   if (seat.exists()) {
-    return seat.get('uid') === uid ? joined(seat.get('name'), true) : { ok: false, error: 'taken' }
+    const seatKey = recallSeatKey(pin, playerId, room.createdAt)
+    return seatKey ? joined(seat.get('name'), seatKey, true) : { ok: false, error: 'taken' }
   }
   if (room.status !== 'lobby') return { ok: false, error: 'started' }
 
+  const seatKey = randomKey()
+  const expires = expireAt(f)
+  // Kept before writing, so a page closed before the reply can still take the seat back.
+  rememberSeatKey(pin, playerId, room.createdAt, seatKey)
+  const batch = f.writeBatch(db)
+  batch.set(seatRef, { name, joinedAt: f.serverTimestamp(), expireAt: expires })
+  batch.set(refs.seatKey(f, db, pin, playerId), { key: seatKey, expireAt: expires })
   try {
-    await f.setDoc(seatRef, {
-      uid,
-      name,
-      joinedAt: f.serverTimestamp(),
-      expireAt: expireAt(f),
-    })
+    await batch.commit()
   } catch (err) {
+    forgetSeatKey(pin, playerId)
     if (err.code !== 'permission-denied') throw err
     // Someone took the name a moment earlier, or the game just started.
     const again = await f.getDoc(seatRef).catch(() => null)
-    if (again?.exists()) {
-      return again.get('uid') === uid ? joined(again.get('name'), true) : { ok: false, error: 'taken' }
-    }
-    return { ok: false, error: 'started' }
+    return { ok: false, error: again?.exists() ? 'taken' : 'started' }
   }
-  return joined(name, false)
+  return joined(name, seatKey, false)
 }
 
 async function deleteInBatches(f, db, docRefs) {
@@ -354,34 +416,40 @@ async function deleteInBatches(f, db, docRefs) {
 async function leave(pin, session, lastStatus) {
   if (session.role === 'player') {
     // After the game starts a seat stays, so scores and results stay whole.
-    if (lastStatus !== 'lobby') return
-    const { db, f } = await game()
-    await f.deleteDoc(refs.player(f, db, pin, session.playerId))
+    if (lastStatus !== 'lobby' || !session.seatKey) return
+    const { db, f } = await connect()
+    // The rules let a seat go only together with a leave note named after its key.
+    const batch = f.writeBatch(db)
+    batch.set(refs.leave(f, db, pin, session.seatKey), {
+      playerId: session.playerId,
+      expireAt: expireAt(f),
+    })
+    batch.delete(refs.player(f, db, pin, session.playerId))
+    batch.delete(refs.seatKey(f, db, pin, session.playerId))
+    await batch.commit()
+    forgetSeatKey(pin, session.playerId)
     return
   }
   // The host closes the room only before the game or after it. Leaving while
   // the room is still loading (state unknown) must not end a running game.
   if (lastStatus !== 'lobby' && lastStatus !== 'finished') return
-  const { db, f } = await game()
-  const [answers, players] = await Promise.all([
-    f.getDocs(refs.answers(f, db, pin)),
-    f.getDocs(refs.players(f, db, pin)),
-  ])
+  const { db, f } = await hostAccount()
+  const parts = await Promise.all(
+    [refs.answers, refs.players, refs.seatKeys, refs.leaves].map((ref) => f.getDocs(ref(f, db, pin))),
+  )
   await deleteInBatches(f, db, [
-    ...answers.docs.map((d) => d.ref),
-    ...players.docs.map((d) => d.ref),
-    refs.key(f, db, pin),
+    ...parts.flatMap((snap) => snap.docs.map((d) => d.ref)),
+    refs.secret(f, db, pin),
   ])
   await f.deleteDoc(refs.room(f, db, pin))
   keys.delete(pin)
 }
 
 async function submitAnswer(pin, session, qi, choice) {
-  const { db, uid, f } = await game()
-  await f.setDoc(refs.answer(f, db, pin, qi, session.playerId), {
+  const { db, f } = await connect()
+  await f.setDoc(refs.answer(f, db, pin, qi, session.seatKey), {
     qi,
     playerId: session.playerId,
-    uid,
     choice,
     answeredAt: f.serverTimestamp(),
     expireAt: expireAt(f),
@@ -390,7 +458,7 @@ async function submitAnswer(pin, session, qi, choice) {
 
 /** Apply `change(room)` to the room in a transaction; null means no change. */
 async function hostUpdate(pin, change) {
-  const { db, f } = await game()
+  const { db, f } = await hostAccount()
   const ref = refs.room(f, db, pin)
   return f.runTransaction(db, async (tx) => {
     const snap = await tx.get(ref)
@@ -412,7 +480,7 @@ function questionPatch(f, room, qi) {
 }
 
 async function setSound(pin, enabled) {
-  const { db, f } = await game()
+  const { db, f } = await hostAccount()
   await f.updateDoc(refs.room(f, db, pin), { soundEnabled: Boolean(enabled) })
 }
 
@@ -425,7 +493,7 @@ function startQuestion(pin) {
  * come from server timestamps, so a device clock cannot change the points.
  */
 async function scoreRound(pin) {
-  const { db, f } = await game()
+  const { db, f } = await hostAccount()
   const snap = await f.getDocFromServer(refs.room(f, db, pin))
   const room = snap.exists() ? parseRoom(snap.data()) : null
   if (!room || room.status === 'lobby' || room.status === 'question') return

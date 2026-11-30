@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { questionTimeLimit } from '../data/quizzes'
+import { hasFirebase } from '../lib/firebase'
 import { findQuiz } from '../lib/quizStore'
 import { rooms } from '../lib/roomStore'
 import { serverNow, syncServerClock } from '../lib/serverClock'
@@ -13,6 +14,8 @@ function loadSession() {
     const s = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null')
     if (!s || (s.role !== 'host' && s.role !== 'player')) return null
     if (!/^\d{6}$/.test(String(s.pin)) || !s.playerId) return null
+    // Online, a player's answers are checked against the seat key; a seat without it is unusable.
+    if (s.role === 'player' && hasFirebase && !/^[0-9a-f]{32}$/.test(s.seatKey || '')) return null
     return s
   } catch {
     return null
@@ -50,12 +53,13 @@ export function GameProvider({ children }) {
   const pin = session?.pin
   const role = session?.role
   const playerId = session?.playerId
+  const seatKey = session?.seatKey
 
   useEffect(() => {
     if (!pin) return undefined
     return rooms.subscribe(
       pin,
-      { role, playerId },
+      { role, playerId, seatKey },
       {
         onView: (view) => {
           if (view?.pin === pin) setRoom(view)
@@ -69,7 +73,7 @@ export function GameProvider({ children }) {
         },
       },
     )
-  }, [pin, role, playerId])
+  }, [pin, role, playerId, seatKey])
 
   // Phones adjust their clocks while asleep; re-measure when the page returns.
   useEffect(() => {
@@ -117,13 +121,17 @@ export function GameProvider({ children }) {
       res = await rooms.join(clean, name)
     } catch (err) {
       warn('join')(err)
-      // Firebase allows about 100 new (anonymous) accounts per hour from one IP;
-      // a whole campus behind one address can reach that.
-      return { ok: false, error: err?.code === 'auth/too-many-requests' ? 'busy' : 'network' }
+      return { ok: false, error: 'network' }
     }
     if (!res.ok) return res
     setRoom(res.view)
-    setSession({ role: 'player', pin: clean, playerId: res.playerId, name: res.name })
+    setSession({
+      role: 'player',
+      pin: clean,
+      playerId: res.playerId,
+      name: res.name,
+      seatKey: res.seatKey,
+    })
     return { ok: true, pin: clean, rejoined: Boolean(res.rejoined) }
   }, [])
 

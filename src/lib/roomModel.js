@@ -12,6 +12,13 @@ export const REVEAL_DELAY_MS = 1500
 
 export const NAME_MAX = 16
 
+/** 128 random bits as hex: seat keys and clock ids. */
+export function randomKey() {
+  const bytes = new Uint8Array(16)
+  crypto.getRandomValues(bytes)
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
+}
+
 export function makePin() {
   const buf = new Uint32Array(1)
   crypto.getRandomValues(buf)

@@ -1,4 +1,5 @@
-import { getGameFirebase, hasFirebase } from './firebase'
+import { getFirebase, hasFirebase } from './firebase'
+import { randomKey } from './roomModel'
 
 /**
  * Question timers run on the Firestore server clock. Phone clocks are often
@@ -8,10 +9,12 @@ import { getGameFirebase, hasFirebase } from './firebase'
  */
 
 const RESYNC_AFTER_MS = 5 * 60 * 1000
+const CLOCK_ID_KEY = 'pirs-clock-id'
 
 let offsetMs = 0
 let lastSync = 0
 let inflight = null
+let clockId = null
 
 export function serverNow() {
   return Date.now() + offsetMs
@@ -27,12 +30,31 @@ export function noteServerTime(ms) {
   if (floor > offsetMs) offsetMs = floor
 }
 
+/** A random id per device, so measuring the clock needs no sign-in. */
+function deviceClockId() {
+  if (clockId) return clockId
+  try {
+    clockId = localStorage.getItem(CLOCK_ID_KEY)
+  } catch {
+    clockId = null
+  }
+  if (!/^[0-9a-f]{32}$/.test(clockId || '')) {
+    clockId = randomKey()
+    try {
+      localStorage.setItem(CLOCK_ID_KEY, clockId)
+    } catch {
+      /* storage unavailable: keep it for this page only */
+    }
+  }
+  return clockId
+}
+
 async function measureOffset() {
-  const [{ db, auth }, { doc, getDocFromServer, serverTimestamp, setDoc }] = await Promise.all([
-    getGameFirebase(),
+  const [{ db }, { doc, getDocFromServer, serverTimestamp, setDoc }] = await Promise.all([
+    getFirebase(),
     import('firebase/firestore'),
   ])
-  const ref = doc(db, 'clocks', auth.currentUser.uid)
+  const ref = doc(db, 'clocks', deviceClockId())
   let best = null
   // The first round trip also opens the connection, so take the faster sample.
   for (let i = 0; i < 2; i++) {

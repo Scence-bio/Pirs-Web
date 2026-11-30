@@ -29,6 +29,6 @@ npm run dev
 
 ## GitHub Pages
 
-دوای پووش بۆ `main`، بیلد بڵاو دەبێتەوە:
+پووش بۆ `main` هیچ بڵاو ناکاتەوە. بڵاوکردنەوە بە `npm run deploy:pages` دەکرێت و پێش ئەوە یاساکان دەنێردرێن (بڕوانە `firebase/README.md`):
 
 **https://scence-bio.github.io/Pirs-Web/**

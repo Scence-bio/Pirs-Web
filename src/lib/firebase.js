@@ -21,8 +21,6 @@ export const hasFirebase = Boolean(
 const authEmulator = import.meta.env.DEV ? import.meta.env.VITE_FIREBASE_AUTH_EMULATOR || '' : ''
 const firestoreEmulator = import.meta.env.DEV ? import.meta.env.VITE_FIRESTORE_EMULATOR || '' : ''
 
-const GAME_APP_NAME = 'pirs-game'
-
 function loadSdk() {
   return Promise.all([import('firebase/app'), import('firebase/auth'), import('firebase/firestore')])
 }
@@ -54,40 +52,6 @@ export function getFirebase() {
     return { app, auth, db }
   })
   return boot
-}
-
-let gameBoot = null
-
-/**
- * Game rooms run on a second Firebase app with its own anonymous sign-in.
- * Every device gets a stable game identity that the security rules can check,
- * and signing in or out of an account never changes who owns a seat or a room.
- */
-export function getGameFirebase() {
-  if (!hasFirebase) return Promise.reject(new Error('firebase_not_configured'))
-  if (gameBoot) return gameBoot
-  gameBoot = loadSdk().then(async ([appMod, authMod, fsMod]) => {
-    const app =
-      appMod.getApps().find((a) => a.name === GAME_APP_NAME) ||
-      appMod.initializeApp(firebaseConfig, GAME_APP_NAME)
-    let auth
-    try {
-      auth = authMod.initializeAuth(app, {
-        persistence: [authMod.indexedDBLocalPersistence, authMod.browserLocalPersistence],
-      })
-    } catch {
-      auth = authMod.getAuth(app)
-    }
-    const db = fsMod.getFirestore(app)
-    attachEmulators(auth, db, authMod, fsMod)
-    await auth.authStateReady()
-    if (!auth.currentUser) await authMod.signInAnonymously(auth)
-    return { app, auth, db }
-  })
-  gameBoot.catch(() => {
-    gameBoot = null
-  })
-  return gameBoot
 }
 
 /** Warm the SDK in the background without blocking UI. */

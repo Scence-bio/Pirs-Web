@@ -6,12 +6,39 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    // Hosting needs a real account. Players never sign in.
+    function isAccount() {
+      return signedIn() && request.auth.token.firebase.sign_in_provider != 'anonymous';
+    }
+
     function roomPath(pin) {
       return /databases/$(database)/documents/rooms/$(pin);
     }
 
+    function seatPath(pin, playerId) {
+      return /databases/$(database)/documents/rooms/$(pin)/players/$(playerId);
+    }
+
+    function seatKeyPath(pin, playerId) {
+      return /databases/$(database)/documents/rooms/$(pin)/seatKeys/$(playerId);
+    }
+
+    function leavePath(pin, key) {
+      return /databases/$(database)/documents/rooms/$(pin)/leaves/$(key);
+    }
+
+    // The host is the account that created the room.
     function isHost(pin) {
       return signedIn() && get(roomPath(pin)).data.hostUid == request.auth.uid;
+    }
+
+    function inLobby(pin) {
+      return get(roomPath(pin)).data.status == 'lobby';
+    }
+
+    // Seat keys and clock ids: 128 random bits as hex.
+    function isKey(value) {
+      return value is string && value.matches('[0-9a-f]{32}');
     }
 
     // Documents carry expireAt for the TTL policy; clients may not keep them for long.
@@ -42,18 +69,19 @@ service cloud.firestore {
     }
 
     // Each device writes the server time here to measure its clock offset.
-    match /clocks/{uid} {
-      allow get: if signedIn() && request.auth.uid == uid;
-      allow create, update: if signedIn() && request.auth.uid == uid
+    // The id is a random key kept on the device, so no sign-in is needed.
+    match /clocks/{clockId} {
+      allow get: if true;
+      allow create, update: if isKey(clockId)
         && request.resource.data.keys().hasOnly(['at'])
         && request.resource.data.at == request.time;
     }
 
     // Live game rooms: anyone with the PIN may read one; only its host writes it.
     match /rooms/{pin} {
-      allow get: if signedIn();
+      allow get: if true;
 
-      allow create: if signedIn()
+      allow create: if isAccount()
         && request.resource.data.keys().hasOnly(roomFields())
         && request.resource.data.pin == pin
         && request.resource.data.hostUid == request.auth.uid
@@ -98,43 +126,70 @@ service cloud.firestore {
         allow delete: if isHost(pin);
       }
 
-      // One seat per nickname (the id comes from the name), owned by the device that took it.
+      // One public seat per nickname (the id comes from the name). Players do
+      // not sign in: a seat is created together with its secret key below.
       match /players/{playerId} {
-        allow get, list: if signedIn();
-        allow create: if signedIn()
-          && playerId.size() <= 200
-          && request.resource.data.keys().hasOnly(['uid', 'name', 'joinedAt', 'expireAt'])
-          && request.resource.data.uid == request.auth.uid
+        allow get, list: if true;
+        allow create: if playerId.size() <= 200
+          && request.resource.data.keys().hasOnly(['name', 'joinedAt', 'expireAt'])
           && request.resource.data.name is string
           && request.resource.data.name.size() > 0
           && request.resource.data.name.size() <= 32
           && request.resource.data.joinedAt == request.time
           && validExpiry(request.resource.data.expireAt)
-          && get(roomPath(pin)).data.status == 'lobby';
-        allow delete: if signedIn()
-          && (resource.data.uid == request.auth.uid || isHost(pin));
+          && inLobby(pin)
+          && !exists(seatKeyPath(pin, playerId))
+          && existsAfter(seatKeyPath(pin, playerId));
+        // The host may remove a seat; a player removes their own in the lobby
+        // by proving its key (see leaves).
+        allow delete: if isHost(pin)
+          || (inLobby(pin)
+            && existsAfter(leavePath(pin, get(seatKeyPath(pin, playerId)).data.key)));
       }
 
-      // One answer per player and question. It cannot be changed, its time is
-      // the server's, and only its author and the host can read it.
-      match /answers/{answerId} {
-        allow get: if signedIn()
-          && (resource == null || resource.data.uid == request.auth.uid || isHost(pin));
+      // The seat's key, known only to the player's device. No player reads it;
+      // the rules compare answers and leaves against it.
+      match /seatKeys/{playerId} {
         allow list: if isHost(pin);
-        allow create: if signedIn()
-          && request.resource.data.keys().hasOnly(['qi', 'playerId', 'uid', 'choice', 'answeredAt', 'expireAt'])
-          && request.resource.data.uid == request.auth.uid
+        allow create: if request.resource.data.keys().hasOnly(['key', 'expireAt'])
+          && isKey(request.resource.data.key)
+          && validExpiry(request.resource.data.expireAt)
+          && inLobby(pin)
+          && !exists(seatPath(pin, playerId))
+          && existsAfter(seatPath(pin, playerId));
+        allow delete: if isHost(pin)
+          || (inLobby(pin) && existsAfter(leavePath(pin, resource.data.key)));
+      }
+
+      // A player leaving the lobby writes a document named after their key,
+      // which proves they own the seat. Nobody but the host can list these.
+      match /leaves/{key} {
+        allow create: if isKey(key)
+          && request.resource.data.keys().hasOnly(['playerId', 'expireAt'])
+          && request.resource.data.playerId is string
+          && validExpiry(request.resource.data.expireAt)
+          && inLobby(pin)
+          && get(seatKeyPath(pin, request.resource.data.playerId)).data.key == key;
+        allow list, delete: if isHost(pin);
+      }
+
+      // One answer per seat and question, named "<question>_<seat key>": only
+      // the player and the host can find it. It cannot be changed, and its time
+      // is the server's.
+      match /answers/{answerId} {
+        allow get: if true;
+        allow list, delete: if isHost(pin);
+        allow create: if request.resource.data.keys().hasOnly(['qi', 'playerId', 'choice', 'answeredAt', 'expireAt'])
           && request.resource.data.qi is int
           && request.resource.data.playerId is string
-          && answerId == string(request.resource.data.qi) + '_' + request.resource.data.playerId
           && request.resource.data.choice is int
           && request.resource.data.choice >= 0
           && request.resource.data.choice < 4
           && request.resource.data.answeredAt == request.time
           && validExpiry(request.resource.data.expireAt)
-          && get(/databases/$(database)/documents/rooms/$(pin)/players/$(request.resource.data.playerId)).data.uid == request.auth.uid
+          && answerId == string(request.resource.data.qi) + '_'
+            + get(seatKeyPath(pin, request.resource.data.playerId)).data.key
           && answerWindowOpen(get(roomPath(pin)).data, request.resource.data.qi);
-        allow delete: if isHost(pin);
       }
     }
   }
