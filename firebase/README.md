@@ -32,15 +32,17 @@
 
 یاساکان و وەشانی نوێی ئەپ پێکەوە کار دەکەن: وەشانی کۆن لەگەڵ یاسا نوێیەکان کار ناکات و وەشانی نوێش لەگەڵ یاسا کۆنەکان. بۆیە هەنگاوی ١ و ٢ لە کاتێکدا یەک لە دوای یەک ئەنجام بدە کە هیچ یارییەک بەڕێوە نەچێت.
 
-1. ناردنی یاساکان و سیاسەتەکانی TTL، لە ماکەکەت لە بوخچەی `Pirs-Web`، بە هەژمارێک کە دەستی بە پڕۆژەکە دەگات (ئەگەر CLI بە هەژمارێکی دیکە چووبووە ژوورەوە، سەرەتا `firebase login:add`):
+1. ناردنی یاساکان، لە ماکەکەت لە بوخچەی `Pirs-Web`، بە هەژمارێک کە دەستی بە پڕۆژەکە دەگات (ئەگەر CLI بە هەژمارێکی دیکە چووبووە ژوورەوە، سەرەتا `firebase login:add` و پاشان `--account`ـی ئەو هەژمارە زیاد بکە):
 
    ```bash
-   firebase deploy --only firestore --project pirs-a1b0b
+   firebase deploy --only firestore:rules --project pirs-a1b0b
    ```
 
 2. بڵاوکردنەوەی ئەپ: `npm run deploy:pages`
 
-`firebase/firestore.indexes.json` سیاسەتی TTL لەسەر خانەی `expireAt` بۆ `rooms`، `secret`، `players`، `seatKeys`، `answers` و `leaves` دادەنێت، بۆیە ژوورە بەجێهێڵراوەکان ٢٤ کاتژمێر دوای دروستکردن دەسڕێنەوە. هۆستیش کاتێک «یاریی نوێ» دادەگرێت یان لە ژووری چاوەڕوانی دەردەچێت، ژوورەکە خۆی دەسڕێتەوە.
+هۆست کاتێک «یاریی نوێ» دادەگرێت یان لە ژووری چاوەڕوانی دەردەچێت، ژوورەکە خۆی دەسڕێتەوە. ئەو ژوورەی هۆستەکەی لە ناوەڕاستی یاریدا دایخستبێت دەمێنێتەوە.
+
+هەموو دۆکیومێنتەکانی ژوور خانەی `expireAt`یان هەیە (٢٤ کاتژمێر دوای دروستکردن)، بەڵام سیاسەتی TTL پێویستی بە پلانی Blaze (billing) هەیە و پڕۆژەکە لەسەر Sparkـە. ئەگەر Blaze چالاک کرا، لە Google Cloud Console ← Firestore ← Time-to-live (TTL) بۆ هەر یەک لە `rooms`، `secret`، `players`، `seatKeys`، `answers` و `leaves` سیاسەتێک لەسەر خانەی `expireAt` دروست بکە.
 
 ### تێبینی
 
@@ -77,7 +79,7 @@ VITE_FIRESTORE_EMULATOR=127.0.0.1:8080
 
 1. پڕۆژە لە [Firebase Console](https://console.firebase.google.com)
 2. Authentication → Email/Password + Google
-3. Firestore Database، پاشان `firebase deploy --only firestore` (یاسا و TTL)
+3. Firestore Database، پاشان `firebase deploy --only firestore:rules`
 4. Web app → config بۆ `.env` (لە `.env.example` ببینە)
 5. Authentication → Settings → Authorized domains: `localhost` و `scence-bio.github.io`
 
