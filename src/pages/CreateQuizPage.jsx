@@ -3,7 +3,7 @@ import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { useLocale } from '../i18n/LocaleContext'
 import { useAuth } from '../context/AuthContext'
 import { useGame } from '../context/GameContext'
-import { ANSWER_SHAPES } from '../data/quizzes'
+import { ANSWER_SHAPES, clampQuestionTime } from '../data/quizzes'
 import { buildQuizFromForm } from '../data/customQuizzes'
 import { saveUserQuiz } from '../lib/quizStore'
 import { toEasternDigits } from '../utils/format'
@@ -11,8 +11,13 @@ import LangSwitch from '../components/LangSwitch'
 import MakerIcon from '../components/MakerIcon'
 import ProfileMenu from '../components/ProfileMenu'
 
-function emptyQuestion() {
-  return { text: '', options: ['', '', '', ''], correct: 0 }
+function emptyQuestion(timeLimit = 20) {
+  return {
+    text: '',
+    options: ['', '', '', ''],
+    correct: 0,
+    timeLimit: clampQuestionTime(timeLimit),
+  }
 }
 
 export default function CreateQuizPage() {
@@ -23,9 +28,9 @@ export default function CreateQuizPage() {
 
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
-  const [timeLimit, setTimeLimit] = useState(20)
+  const [defaultTime, setDefaultTime] = useState(20)
   const [soundEnabled, setSoundEnabled] = useState(true)
-  const [questions, setQuestions] = useState([emptyQuestion(), emptyQuestion()])
+  const [questions, setQuestions] = useState(() => [emptyQuestion(20), emptyQuestion(20)])
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
 
@@ -49,11 +54,16 @@ export default function CreateQuizPage() {
   }
 
   function addQuestion() {
-    setQuestions((prev) => [...prev, emptyQuestion()])
+    setQuestions((prev) => [...prev, emptyQuestion(defaultTime)])
   }
 
   function removeQuestion(index) {
     setQuestions((prev) => (prev.length <= 1 ? prev : prev.filter((_, i) => i !== index)))
+  }
+
+  function applyDefaultToAll() {
+    const next = clampQuestionTime(defaultTime)
+    setQuestions((prev) => prev.map((q) => ({ ...q, timeLimit: next })))
   }
 
   function validate() {
@@ -76,7 +86,13 @@ export default function CreateQuizPage() {
       return null
     }
     setError('')
-    const quiz = buildQuizFromForm({ title, description, timeLimit, questions, soundEnabled })
+    const quiz = buildQuizFromForm({
+      title,
+      description,
+      timeLimit: defaultTime,
+      questions,
+      soundEnabled,
+    })
     await saveUserQuiz(user, quiz)
     return quiz
   }
@@ -155,21 +171,25 @@ export default function CreateQuizPage() {
             />
           </label>
           <label>
-            {t.timePerQuestion}
+            {t.timeDefault}
             <div className="time-row">
               <input
                 type="range"
                 min={5}
                 max={60}
                 step={1}
-                value={timeLimit}
-                onChange={(e) => setTimeLimit(Number(e.target.value))}
+                value={defaultTime}
+                onChange={(e) => setDefaultTime(Number(e.target.value))}
               />
               <strong>
-                {toEasternDigits(timeLimit, locale)} {t.seconds}
+                {toEasternDigits(defaultTime, locale)} {t.seconds}
               </strong>
             </div>
           </label>
+          <p className="correct-hint">{t.timeDefaultHint}</p>
+          <button type="button" className="linkish apply-time-all" onClick={applyDefaultToAll}>
+            {t.applyTimeToAll}
+          </button>
           <label className="sound-toggle-label">
             <input
               type="checkbox"
@@ -202,6 +222,26 @@ export default function CreateQuizPage() {
                 placeholder={t.questionTextPlaceholder}
                 rows={2}
               />
+            </label>
+
+            <label>
+              {t.timePerQuestion}
+              <div className="time-row">
+                <input
+                  type="range"
+                  min={5}
+                  max={60}
+                  step={1}
+                  value={clampQuestionTime(q.timeLimit ?? defaultTime)}
+                  onChange={(e) =>
+                    updateQuestion(qi, { timeLimit: clampQuestionTime(Number(e.target.value)) })
+                  }
+                />
+                <strong>
+                  {toEasternDigits(clampQuestionTime(q.timeLimit ?? defaultTime), locale)}{' '}
+                  {t.seconds}
+                </strong>
+              </div>
             </label>
 
             <p className="correct-hint">{t.pickCorrect}</p>

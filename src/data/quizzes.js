@@ -229,8 +229,37 @@ export function getQuiz(id) {
   return QUIZZES.find((q) => q.id === id) ?? null
 }
 
+export function clampQuestionTime(sec) {
+  const n = Number(sec)
+  if (!Number.isFinite(n)) return 20
+  return Math.min(60, Math.max(5, Math.round(n)))
+}
+
+/** Per-question timer with quiz-level fallback (built-in quizzes). */
+export function questionTimeLimit(quiz, questionOrIndex) {
+  const q =
+    typeof questionOrIndex === 'number'
+      ? quiz?.questions?.[questionOrIndex]
+      : questionOrIndex
+  return clampQuestionTime(q?.timeLimit ?? quiz?.timeLimit ?? 20)
+}
+
+/** Min–max (or single) seconds shown on quiz cards. */
+export function quizTimeRange(quiz) {
+  const questions = quiz?.questions || []
+  if (!questions.length) return { min: quiz?.timeLimit || 20, max: quiz?.timeLimit || 20 }
+  let min = Infinity
+  let max = -Infinity
+  for (let i = 0; i < questions.length; i++) {
+    const t = questionTimeLimit(quiz, i)
+    if (t < min) min = t
+    if (t > max) max = t
+  }
+  return { min, max }
+}
+
 export function scoreAnswer(timeMs, timeLimitSec) {
-  const limit = timeLimitSec * 1000
+  const limit = clampQuestionTime(timeLimitSec) * 1000
   const clamped = Math.min(Math.max(timeMs, 0), limit)
   const ratio = 1 - clamped / limit
   return Math.round(500 + 500 * ratio)

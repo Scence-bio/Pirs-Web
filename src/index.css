@@ -314,6 +314,21 @@ a {
   padding: 0;
   border: 0;
   accent-color: var(--bg);
+  min-height: 2rem;
+}
+
+.time-row strong {
+  min-width: 4.5rem;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.apply-time-all {
+  align-self: flex-start;
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 700;
 }
 
 .qe-top {

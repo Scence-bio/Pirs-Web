@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import { useLocale } from '../i18n/LocaleContext'
 import { useGame } from '../context/GameContext'
+import { questionTimeLimit } from '../data/quizzes'
 import { localize, toEasternDigits } from '../utils/format'
 import { playCorrect, playQuestionStart, playWrong, unlockAudio } from '../lib/sound'
 import AnswerGrid from '../components/AnswerGrid'
@@ -41,14 +42,14 @@ export default function PlayPage() {
   // Clock-based lock in case timer callback is late / tab throttled
   useEffect(() => {
     if (!room || room.status !== 'question' || !room.questionStartedAt) return undefined
-    const limitMs = (room.quiz?.timeLimit || 20) * 1000
+    const limitMs = questionTimeLimit(room.quiz, room.questionIndex) * 1000
     const check = () => {
       if (Date.now() - room.questionStartedAt >= limitMs) setTimeUp(true)
     }
     check()
     const id = window.setInterval(check, 200)
     return () => clearInterval(id)
-  }, [room?.status, room?.questionStartedAt, room?.quiz?.timeLimit])
+  }, [room?.status, room?.questionStartedAt, room?.questionIndex, room?.quiz])
 
   useEffect(() => {
     if (!room || room.status !== 'question' || !room.questionStartedAt) return
@@ -80,6 +81,7 @@ export default function PlayPage() {
   const q = room.quiz.questions[room.questionIndex]
   const options = localize(q.options, locale)
   const text = localize(q.text, locale)
+  const qTime = questionTimeLimit(room.quiz, q)
   const soundOn = room.soundEnabled !== false
   const canAnswer = room.status === 'question' && !myAnswer && !timeUp
 
@@ -99,7 +101,7 @@ export default function PlayPage() {
         <div className="question-stage player-stage">
           <TimerRing
             startedAt={room.questionStartedAt}
-            timeLimit={room.quiz.timeLimit}
+            timeLimit={qTime}
             sound={soundOn}
             onExpire={() => setTimeUp(true)}
           />

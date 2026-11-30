@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import { useLocale } from '../i18n/LocaleContext'
 import { useGame } from '../context/GameContext'
+import { questionTimeLimit } from '../data/quizzes'
 import { localize, toEasternDigits } from '../utils/format'
 import { playQuestionStart, unlockAudio } from '../lib/sound'
 import AnswerGrid from '../components/AnswerGrid'
@@ -50,6 +51,7 @@ export default function HostPage() {
   const q = room.quiz.questions[room.questionIndex]
   const options = localize(q.options, locale)
   const text = localize(q.text, locale)
+  const qTime = questionTimeLimit(room.quiz, q)
   const total = room.quiz.questions.length
   const qi = room.questionIndex
   const isLast = qi >= total - 1
@@ -91,7 +93,7 @@ export default function HostPage() {
           {room.status === 'question' && (
             <TimerRing
               startedAt={room.questionStartedAt}
-              timeLimit={room.quiz.timeLimit}
+              timeLimit={qTime}
               onExpire={onExpire}
               sound={soundOn}
             />

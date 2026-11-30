@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
-import { scoreAnswer } from '../data/quizzes'
+import { questionTimeLimit, scoreAnswer } from '../data/quizzes'
 import { findQuiz } from '../lib/quizStore'
 import { readLocalRoom, readRoom, subscribeRoom, updateRoomDoc, writeRoom } from '../lib/roomStore'
 import { useAuth } from './AuthContext'
@@ -212,7 +212,7 @@ export function GameProvider({ children }) {
       const players = r.players.map((p) => {
         const ans = round[p.id]
         if (!ans || ans.choice !== q.correct) return p
-        const points = scoreAnswer(ans.timeMs, r.quiz.timeLimit)
+        const points = scoreAnswer(ans.timeMs, questionTimeLimit(r.quiz, q))
         return { ...p, score: p.score + points }
       })
       return { ...r, status: 'reveal', players }
@@ -254,7 +254,7 @@ export function GameProvider({ children }) {
         const qi = r.questionIndex
         if (r.answers?.[qi]?.[session.playerId]) return r
         const started = r.questionStartedAt || 0
-        const limitMs = (r.quiz?.timeLimit || 20) * 1000
+        const limitMs = questionTimeLimit(r.quiz, qi) * 1000
         const timeMs = Date.now() - started
         if (!started || timeMs >= limitMs) return r
         return {

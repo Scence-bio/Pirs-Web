@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { useLocale } from '../i18n/LocaleContext'
 import { useAuth } from '../context/AuthContext'
 import { useGame } from '../context/GameContext'
-import { QUIZZES } from '../data/quizzes'
+import { QUIZZES, quizTimeRange } from '../data/quizzes'
 import { listUserQuizzes, removeUserQuiz } from '../lib/quizStore'
 import { localize, normalizeDigits, toEasternDigits } from '../utils/format'
 import LangSwitch from '../components/LangSwitch'
@@ -197,7 +197,12 @@ export default function HomePage() {
           <p>{localize(quiz.description, locale)}</p>
           <span className="quiz-meta">
             {toEasternDigits(quiz.questions.length, locale)} {t.questions} ·{' '}
-            {toEasternDigits(quiz.timeLimit, locale)} {t.seconds}
+            {(() => {
+              const { min, max } = quizTimeRange(quiz)
+              return min === max
+                ? `${toEasternDigits(min, locale)} ${t.seconds}`
+                : `${toEasternDigits(min, locale)}–${toEasternDigits(max, locale)} ${t.seconds}`
+            })()}
           </span>
         </button>
         {deletable && (

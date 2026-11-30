@@ -34,11 +34,28 @@ export function findQuiz(id) {
   return QUIZZES.find((q) => q.id === id) || loadCustomQuizzes().find((q) => q.id === id) || null
 }
 
+function clampTime(sec, fallback = 20) {
+  const n = Number(sec)
+  if (!Number.isFinite(n)) return fallback
+  return Math.min(60, Math.max(5, Math.round(n)))
+}
+
 /** Build a quiz object from the create form (single language → all locales). */
 export function buildQuizFromForm({ title, description, timeLimit, questions, soundEnabled = true }) {
   const id = `custom-${Date.now().toString(36)}`
   const t = title.trim()
   const d = (description || '').trim()
+  const defaultTime = clampTime(timeLimit, 20)
+  const builtQuestions = questions.map((q) => {
+    const text = q.text.trim()
+    const options = q.options.map((o) => o.trim())
+    return {
+      text: { ckb: text, ar: text, en: text },
+      options: { ckb: options, ar: options, en: options },
+      correct: Number(q.correct),
+      timeLimit: clampTime(q.timeLimit, defaultTime),
+    }
+  })
   return {
     id,
     custom: true,
@@ -48,16 +65,9 @@ export function buildQuizFromForm({ title, description, timeLimit, questions, so
       ar: d || t,
       en: d || t,
     },
-    timeLimit: Number(timeLimit) || 20,
+    // Fallback for older clients / display; each question has its own timer
+    timeLimit: builtQuestions[0]?.timeLimit ?? defaultTime,
     soundEnabled: soundEnabled !== false,
-    questions: questions.map((q) => {
-      const text = q.text.trim()
-      const options = q.options.map((o) => o.trim())
-      return {
-        text: { ckb: text, ar: text, en: text },
-        options: { ckb: options, ar: options, en: options },
-        correct: Number(q.correct),
-      }
-    }),
+    questions: builtQuestions,
   }
 }
