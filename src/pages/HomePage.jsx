@@ -213,7 +213,9 @@ export default function HomePage() {
           <h3>{localize(quiz.title, locale)}</h3>
           <p>{localize(quiz.description, locale)}</p>
           <span className="quiz-meta">
-            {toEasternDigits(quiz.questions.length, locale)} {t.questions} ·{' '}
+            {toEasternDigits(quiz.questions.length, locale)} {t.questions}
+            {/* A middle dot beside Eastern Arabic digits reads as zero. */}
+            {locale === 'en' ? ' · ' : '، '}
             {(() => {
               const { min, max } = quizTimeRange(quiz)
               return min === max
