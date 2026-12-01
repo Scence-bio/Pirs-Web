@@ -64,6 +64,11 @@ export default defineConfig({
         ],
       },
       workbox: {
+        // The plugin adds these for autoUpdate only when it injects the register
+        // script itself. Without them a new worker waits until every Pirs tab is
+        // closed, so returning players keep an old client the rules may refuse.
+        skipWaiting: true,
+        clientsClaim: true,
         // Precache shell + core UI; Firebase/fonts load on demand via runtime cache
         globPatterns: ['**/*.{html,ico,png,svg,webmanifest,css,js}'],
         globIgnores: [
