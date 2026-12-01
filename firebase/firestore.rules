@@ -81,6 +81,9 @@ service cloud.firestore {
     match /rooms/{pin} {
       allow get: if true;
 
+      // A host may list their own rooms, to delete the expired ones.
+      allow list: if signedIn() && resource.data.hostUid == request.auth.uid;
+
       allow create: if isAccount()
         && request.resource.data.keys().hasOnly(roomFields())
         && request.resource.data.pin == pin

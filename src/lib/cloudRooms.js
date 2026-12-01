@@ -37,6 +37,7 @@ const RETRY_MS = 3000
 const DELETE_BATCH = 19
 const SEATS_STORE = 'pirs-seats'
 const SEATS_KEPT = 20
+const EXPIRED_ROOMS_PER_RUN = 10
 
 async function connect() {
   const [{ db, auth }, f] = await Promise.all([getFirebase(), import('firebase/firestore')])
@@ -338,6 +339,7 @@ async function createRoom({ quiz }) {
     })
     if (!created) continue
     keys.set(pin, correct)
+    clearExpiredRooms(f, db, uid, pin).catch((err) => console.warn('[expired rooms]', err.message))
     const view = buildView(
       {
         pin,
@@ -413,6 +415,34 @@ async function deleteInBatches(f, db, docRefs) {
   }
 }
 
+/** Deletes a room and everything under it. The room goes last: the rules read it for every other delete. */
+async function deleteRoom(f, db, pin) {
+  const parts = await Promise.all(
+    [refs.answers, refs.players, refs.seatKeys, refs.leaves].map((ref) => f.getDocs(ref(f, db, pin))),
+  )
+  await deleteInBatches(f, db, [
+    ...parts.flatMap((snap) => snap.docs.map((d) => d.ref)),
+    refs.secret(f, db, pin),
+  ])
+  await f.deleteDoc(refs.room(f, db, pin))
+}
+
+/**
+ * TTL policies need a billing account, so nothing removes a room its host left
+ * open. Each host clears their own expired rooms when starting a new game; a
+ * room expires a day after it was made, long after its game has ended.
+ */
+async function clearExpiredRooms(f, db, uid, keepPin) {
+  const snap = await f.getDocs(f.query(f.collection(db, 'rooms'), f.where('hostUid', '==', uid)))
+  const now = serverNow()
+  const expired = snap.docs.filter(
+    (d) => d.id !== keepPin && (toMs(d.get('expireAt')) ?? Number.POSITIVE_INFINITY) < now,
+  )
+  for (const room of expired.slice(0, EXPIRED_ROOMS_PER_RUN)) {
+    await deleteRoom(f, db, room.id)
+  }
+}
+
 async function leave(pin, session, lastStatus) {
   if (session.role === 'player') {
     // After the game starts a seat stays, so scores and results stay whole.
@@ -434,14 +464,7 @@ async function leave(pin, session, lastStatus) {
   // the room is still loading (state unknown) must not end a running game.
   if (lastStatus !== 'lobby' && lastStatus !== 'finished') return
   const { db, f } = await hostAccount()
-  const parts = await Promise.all(
-    [refs.answers, refs.players, refs.seatKeys, refs.leaves].map((ref) => f.getDocs(ref(f, db, pin))),
-  )
-  await deleteInBatches(f, db, [
-    ...parts.flatMap((snap) => snap.docs.map((d) => d.ref)),
-    refs.secret(f, db, pin),
-  ])
-  await f.deleteDoc(refs.room(f, db, pin))
+  await deleteRoom(f, db, pin)
   keys.delete(pin)
 }
 
