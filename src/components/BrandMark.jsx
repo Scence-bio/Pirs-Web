@@ -1,4 +1,4 @@
-/** App mark: RTL ؟ + gold correct badge (favicon / PWA identity). */
+/** App mark: the bolt ؟ on yellow (favicon / PWA identity). */
 export default function BrandMark({ className = '' }) {
   return (
     <img
