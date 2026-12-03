@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { LocaleProvider } from './i18n/LocaleContext'
 import { AuthProvider } from './context/AuthContext'
 import { GameProvider } from './context/GameContext'
+import PortfolioPromo from './components/PortfolioPromo'
 import HomePage from './pages/HomePage'
 
 const CreateQuizPage = lazy(() => import('./pages/CreateQuizPage'))
@@ -34,6 +35,7 @@ export default function App() {
                 <Route path="*" element={<Navigate to="/" replace />} />
               </Routes>
             </Suspense>
+            <PortfolioPromo />
           </BrowserRouter>
         </GameProvider>
       </AuthProvider>
