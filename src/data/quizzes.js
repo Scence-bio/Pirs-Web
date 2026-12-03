@@ -1,8 +1,8 @@
 export const ANSWER_SHAPES = [
-  { id: 0, shape: 'triangle', symbol: '▲', color: '#ff5a3c' },
-  { id: 1, shape: 'diamond', symbol: '◆', color: '#4d8bff' },
-  { id: 2, shape: 'circle', symbol: '●', color: '#ffd60a' },
-  { id: 3, shape: 'square', symbol: '■', color: '#2ee6b8' },
+  { id: 0, shape: 'triangle', symbol: '▲', color: '#fb7185' },
+  { id: 1, shape: 'diamond', symbol: '◆', color: '#7dd3fc' },
+  { id: 2, shape: 'circle', symbol: '●', color: '#fbbf24' },
+  { id: 3, shape: 'square', symbol: '■', color: '#6ee7b7' },
 ]
 
 export const QUIZZES = [

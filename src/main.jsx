@@ -59,7 +59,9 @@ function trackKeyboardInset() {
 // Paint first, then fonts / SW / Firebase warm-up
 idle(() => {
   import('@fontsource-variable/vazirmatn/wght.css')
-  import('@fontsource-variable/bricolage-grotesque/wght.css')
+  import('@fontsource-variable/noto-kufi-arabic/wght.css')
+  import('@fontsource-variable/geist/wght.css')
+  import('@fontsource-variable/schibsted-grotesk/wght.css')
 })
 
 idle(() => {

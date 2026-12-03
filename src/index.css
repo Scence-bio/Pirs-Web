@@ -1,14 +1,19 @@
 :root {
-  --ink: #16152b;
-  --bg: #16152b;
-  --bg-deep: #0e0d1f;
+  --ink: #1b0818;
+  --bg: #1b0818;
+  --bg-deep: #2a0e25;
   --surface: #ffffff;
-  --muted: rgba(255, 255, 255, 0.78);
-  --red: #ff5a3c;
-  --blue: #4d8bff;
-  --yellow: #ffd60a;
-  --green: #2ee6b8;
-  --accent: #ffd60a;
+  --muted: rgba(255, 255, 255, 0.74);
+  --red: #fb7185;
+  --blue: #7dd3fc;
+  --yellow: #fbbf24;
+  --green: #6ee7b7;
+  --accent: #fbbf24;
+  --accent-top: #fcd34d;
+  --primary: #872d70;
+  --primary-dark: #70275c;
+  --primary-soft: #fdf4fb;
+  --sand: #dcc39b;
   --page-pad: clamp(0.75rem, 3.5vw, 1.25rem);
   --page-max: 960px;
   --safe-top: env(safe-area-inset-top, 0px);
@@ -21,8 +26,8 @@
   --app-height: 100svh;
   --app-height: 100dvh;
   --touch-min: 48px;
-  --font-display: 'Bricolage Grotesque Variable', 'Bricolage Grotesque', system-ui, sans-serif;
-  --font-body: 'Vazirmatn Variable', Vazirmatn, Tahoma, 'Noto Sans Arabic', sans-serif;
+  --font-display: 'Schibsted Grotesk Variable', 'Noto Kufi Arabic Variable', 'Vazirmatn Variable', system-ui, sans-serif;
+  --font-body: 'Geist Variable', 'Vazirmatn Variable', Vazirmatn, Tahoma, 'Noto Sans Arabic', sans-serif;
   color: var(--ink);
   font-family: var(--font-body);
   font-synthesis: none;
@@ -38,6 +43,7 @@
 }
 
 html {
+  background-color: var(--bg);
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
   overflow-x: clip;
@@ -56,11 +62,31 @@ body,
 
 body {
   margin: 0;
-  background-color: var(--bg);
   color: white;
   overflow-x: clip;
   overscroll-behavior-x: none;
   -webkit-overflow-scrolling: touch;
+}
+
+/* Plum ground with soft magenta light and a fine grain */
+body::before,
+body::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+
+body::before {
+  background:
+    radial-gradient(60% 45% at 50% 0%, rgba(162, 58, 136, 0.45), transparent 72%),
+    radial-gradient(90% 55% at 50% 110%, rgba(94, 36, 78, 0.7), transparent 70%);
+}
+
+body::after {
+  opacity: 0.05;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 }
 
 img,
@@ -110,8 +136,8 @@ a {
   flex-shrink: 0;
   border-radius: 999px;
   overflow: hidden;
-  background: rgba(255, 255, 255, 0.12);
-  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
 }
 
 .lang-switch button {
@@ -126,7 +152,7 @@ a {
 
 .lang-switch button.active {
   background: white;
-  color: var(--bg-deep);
+  color: var(--primary-dark);
   font-weight: 700;
 }
 
@@ -177,21 +203,21 @@ a {
   align-items: center;
   justify-content: center;
   border: 0;
-  border-radius: 8px;
+  border-radius: 999px;
   padding: 0.95rem 1.6rem;
   min-height: var(--touch-min);
-  font-weight: 800;
+  font-weight: 700;
   font-size: 1.05rem;
   cursor: pointer;
-  transition: transform 0.15s ease, filter 0.15s;
-  box-shadow: 0 6px 0 rgba(0, 0, 0, 0.25);
+  transition: transform 0.15s ease, filter 0.15s, box-shadow 0.15s;
+  box-shadow: none;
   -webkit-user-select: none;
   user-select: none;
 }
 
 .btn:active:not(:disabled) {
-  transform: translateY(3px);
-  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.25);
+  transform: translateY(1px);
+  filter: brightness(0.97);
 }
 
 .btn:disabled {
@@ -200,18 +226,21 @@ a {
 }
 
 .btn-host {
-  background: var(--accent);
+  background: linear-gradient(var(--accent-top), var(--accent));
   color: var(--ink);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 10px 24px -10px rgba(245, 158, 11, 0.75);
 }
 
 .btn-join {
   background: white;
-  color: var(--bg-deep);
+  color: var(--primary-dark);
+  box-shadow: 0 10px 24px -12px rgba(0, 0, 0, 0.55);
 }
 
 .btn-create {
-  background: var(--green);
-  color: var(--ink);
+  background: var(--primary);
+  color: #fff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 10px 24px -12px rgba(135, 45, 112, 0.9);
 }
 
 .btn-add {
@@ -242,7 +271,7 @@ a {
 .quiz-delete {
   border: 0;
   background: transparent;
-  color: #ffb4c0;
+  color: #ffffff;
   cursor: pointer;
   font-size: 0.85rem;
   text-decoration: underline;
@@ -289,7 +318,7 @@ a {
   display: flex;
   flex-direction: column;
   gap: 0.9rem;
-  box-shadow: 0 8px 0 rgba(0, 0, 0, 0.18);
+  box-shadow: 0 8px 0 rgba(27, 8, 24, 0.18);
 }
 
 .create-card label {
@@ -302,7 +331,7 @@ a {
 
 .create-card input,
 .create-card textarea {
-  border: 2px solid #e3e2ec;
+  border: 2px solid #ece6ea;
   border-radius: 10px;
   padding: 0.75rem 0.9rem;
   font: inherit;
@@ -361,7 +390,7 @@ a {
 .correct-hint {
   margin: 0;
   font-size: 0.88rem;
-  color: #5b5872;
+  color: #57534e;
   font-weight: 600;
 }
 
@@ -387,7 +416,7 @@ a {
   color: var(--ink);
   font-size: 1.2rem;
   cursor: pointer;
-  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.2);
+  box-shadow: 0 3px 0 rgba(27, 8, 24, 0.2);
 }
 
 .correct-pick.active {
@@ -445,12 +474,12 @@ a {
 
 .brand-mark-img {
   object-fit: cover;
-  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.18);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.14);
 }
 
 .brand-name {
-  font-family: var(--font-body);
-  font-weight: 900;
+  font-family: var(--font-display);
+  font-weight: 700;
   font-size: 1.4rem;
   letter-spacing: 0;
 }
@@ -490,7 +519,7 @@ a {
 /* Soft keyboard open: keep join form reachable on Android */
 html.kb-open .home-brand {
   font-size: clamp(1.8rem, 9vw, 2.6rem);
-  text-shadow: 0 3px 0 rgba(0, 0, 0, 0.2);
+  text-shadow: 0 3px 0 rgba(27, 8, 24, 0.2);
 }
 
 html.kb-open .home-hero {
@@ -514,6 +543,12 @@ html.kb-open .join-hero {
   gap: 0.5rem 0.75rem;
   margin-bottom: clamp(0.75rem, 3vw, 1.75rem);
   min-width: 0;
+  padding: 0.45rem 0.55rem;
+  border-radius: 22px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
 }
 
 .home-top > * {
@@ -533,7 +568,7 @@ html.kb-open .join-hero {
   padding: 0.45rem 0.9rem;
   min-height: 40px;
   font-size: 0.9rem;
-  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.2);
+  box-shadow: 0 4px 0 rgba(27, 8, 24, 0.2);
 }
 
 .maker-icon {
@@ -591,7 +626,7 @@ html.kb-open .join-hero {
 }
 
 .sound-chip.off {
-  background: rgba(0, 0, 0, 0.2);
+  background: rgba(27, 8, 24, 0.2);
   opacity: 0.9;
 }
 
@@ -616,7 +651,7 @@ html.kb-open .join-hero {
   gap: 0.5rem;
   border: 1px solid rgba(255, 255, 255, 0.35);
   background: #fff;
-  color: var(--bg-deep);
+  color: var(--primary-dark);
   border-radius: 999px;
   padding: 0.28rem 0.85rem 0.28rem 0.3rem;
   cursor: pointer;
@@ -624,7 +659,7 @@ html.kb-open .join-hero {
   font-size: 0.88rem;
   min-height: 42px;
   max-width: min(14.5rem, 46vw);
-  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.18);
+  box-shadow: 0 8px 20px -12px rgba(0, 0, 0, 0.6);
 }
 
 .profile-trigger:hover {
@@ -645,7 +680,7 @@ html.kb-open .join-hero {
   font-size: 0.65rem;
   font-weight: 800;
   letter-spacing: 0.02em;
-  color: #5b5872;
+  color: #57534e;
   white-space: nowrap;
 }
 
@@ -686,7 +721,7 @@ html.kb-open .join-hero {
   background: #fff;
   color: var(--ink);
   border-radius: 14px;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
+  box-shadow: 0 12px 32px rgba(27, 8, 24, 0.28);
   padding: 0.75rem;
   animation: pop 0.2s ease both;
 }
@@ -696,7 +731,7 @@ html.kb-open .join-hero {
   align-items: center;
   gap: 0.7rem;
   padding: 0.35rem 0.35rem 0.75rem;
-  border-bottom: 1px solid rgba(0, 0, 0, 0.08);
+  border-bottom: 1px solid rgba(27, 8, 24, 0.08);
   margin-bottom: 0.55rem;
 }
 
@@ -704,7 +739,7 @@ html.kb-open .join-hero {
   margin: 0 0 0.15rem;
   font-size: 0.72rem;
   font-weight: 800;
-  color: #5b5872;
+  color: #57534e;
 }
 
 .profile-dropdown-head strong {
@@ -715,7 +750,7 @@ html.kb-open .join-hero {
 .profile-dropdown-head p {
   margin: 0.15rem 0 0;
   font-size: 0.78rem;
-  color: #5b5872;
+  color: #57534e;
   word-break: break-all;
 }
 
@@ -723,7 +758,7 @@ html.kb-open .join-hero {
   margin: 0 0 0.65rem;
   padding: 0.55rem 0.65rem;
   border-radius: 10px;
-  background: rgba(22, 21, 43, 0.06);
+  background: rgba(135, 45, 112, 0.08);
   color: var(--bg-deep);
   font-size: 0.82rem;
   font-weight: 700;
@@ -747,7 +782,7 @@ html.kb-open .join-hero {
 }
 
 .profile-signin {
-  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.2);
+  box-shadow: 0 4px 0 rgba(27, 8, 24, 0.2);
 }
 
 .auth-screen {
@@ -764,7 +799,7 @@ html.kb-open .join-hero {
   grid-template-columns: 1fr 1fr;
   gap: 0.35rem;
   margin-bottom: 1rem;
-  background: rgba(0, 0, 0, 0.15);
+  background: rgba(27, 8, 24, 0.15);
   border-radius: 12px;
   padding: 0.3rem;
 }
@@ -841,7 +876,7 @@ html.kb-open .join-hero {
 
 .form-info {
   margin: 0;
-  color: #b8f5c8;
+  color: #d6fbe0;
   font-weight: 700;
   text-align: center;
 }
@@ -861,13 +896,13 @@ html.kb-open .join-hero {
 
 .home-brand {
   margin: 0;
-  font-family: var(--font-body);
-  font-weight: 900;
+  font-family: var(--font-display);
+  font-weight: 700;
   font-size: clamp(2.6rem, 12vw, 5.5rem);
-  line-height: 1.15;
+  line-height: 1.2;
   letter-spacing: 0;
-  color: var(--accent);
-  text-shadow: 0 6px 0 rgba(0, 0, 0, 0.2);
+  color: #fff;
+  text-shadow: none;
   max-width: 100%;
   overflow-wrap: anywhere;
 }
@@ -889,7 +924,7 @@ html.kb-open .join-hero {
   margin: 0.65rem auto 1rem;
   max-width: 22rem;
   width: 100%;
-  color: var(--muted);
+  color: var(--sand);
   font-size: clamp(0.85rem, 2.8vw, 0.95rem);
   line-height: 1.55;
   padding-inline: 0.25rem;
@@ -903,10 +938,10 @@ html.kb-open .join-hero {
   width: min(100%, 22rem);
   margin: 0 auto 1.25rem;
   padding: clamp(0.95rem, 3vw, 1.25rem) clamp(0.85rem, 3vw, 1.15rem) clamp(1rem, 3vw, 1.35rem);
-  background: rgba(255, 255, 255, 0.14);
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  border-radius: clamp(16px, 4vw, 22px);
-  box-shadow: 0 10px 0 rgba(0, 0, 0, 0.12);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 28px;
+  box-shadow: 0 24px 48px -24px rgba(0, 0, 0, 0.6);
   contain: layout paint;
 }
 
@@ -977,7 +1012,7 @@ html.kb-open .join-hero {
 
 .cta-divider {
   margin: 0 0 0.15rem;
-  color: rgba(255, 255, 255, 0.65);
+  color: rgba(255, 255, 255, 0.9);
   font-size: 0.85rem;
   font-weight: 700;
   text-align: center;
@@ -990,9 +1025,9 @@ html.kb-open .join-hero {
 }
 
 .panel {
-  background: rgba(255, 255, 255, 0.12);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 28px;
   padding: 1.25rem;
   margin-top: 1rem;
   animation: pop 0.4s ease both;
@@ -1021,12 +1056,12 @@ html.kb-open .join-hero {
 .quiz-card {
   text-align: start;
   border: 0;
-  border-radius: 16px;
+  border-radius: 24px;
   padding: 1.15rem;
   background: white;
   color: var(--ink);
   cursor: pointer;
-  box-shadow: 0 8px 0 rgba(0, 0, 0, 0.15);
+  box-shadow: 0 0 0 1px rgba(27, 8, 24, 0.06), 0 16px 32px -20px rgba(0, 0, 0, 0.6);
   transition: transform 0.15s;
 }
 
@@ -1036,7 +1071,7 @@ html.kb-open .join-hero {
 
 .quiz-card:active {
   transform: translateY(2px);
-  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.15);
+  box-shadow: 0 4px 0 rgba(27, 8, 24, 0.15);
 }
 
 .quiz-card h3 {
@@ -1046,7 +1081,7 @@ html.kb-open .join-hero {
 
 .quiz-card p {
   margin: 0 0 0.75rem;
-  color: #5b5872;
+  color: #57534e;
   font-size: 0.92rem;
   line-height: 1.5;
 }
@@ -1089,7 +1124,10 @@ html.kb-open .join-hero {
 
 .form-error {
   margin: 0;
-  color: #ffb4c0;
+  padding: 0.45rem 0.75rem;
+  border-radius: 10px;
+  background: #fecdd3;
+  color: var(--ink);
   font-weight: 700;
   text-align: center;
 }
@@ -1123,24 +1161,26 @@ html.kb-open .join-hero {
 }
 
 .pin-board {
-  background: var(--accent);
-  color: var(--ink);
-  border-radius: 18px;
+  background: linear-gradient(160deg, #3a1433, #5e244e);
+  color: #fff;
+  border-radius: 28px;
   padding: 1.25rem 1.5rem;
   margin-bottom: 1.5rem;
-  box-shadow: 0 10px 0 rgba(0, 0, 0, 0.2);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.1), 0 24px 48px -24px rgba(0, 0, 0, 0.7);
 }
 
 .pin-board span {
   display: block;
   font-size: 0.85rem;
   font-weight: 700;
-  color: #5b5872;
+  color: var(--sand);
   margin-bottom: 0.35rem;
 }
 
 .pin-digits {
   font-family: var(--font-display);
+  font-weight: 700;
+  color: var(--accent);
   font-size: clamp(2.2rem, 11vw, 4rem);
   letter-spacing: 0.14em;
   font-variant-numeric: tabular-nums;
@@ -1149,8 +1189,9 @@ html.kb-open .join-hero {
 }
 
 .players-board {
-  background: rgba(255, 255, 255, 0.1);
-  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 24px;
   padding: 1.1rem;
   margin-bottom: 1.5rem;
 }
@@ -1213,7 +1254,8 @@ html.kb-open .join-hero {
   flex-wrap: wrap;
   padding: 0.7rem 0.85rem;
   padding-top: calc(0.7rem + var(--safe-top));
-  background: rgba(0, 0, 0, 0.22);
+  background: rgba(255, 255, 255, 0.05);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
   font-weight: 700;
   font-size: 0.88rem;
   flex-shrink: 0;
@@ -1267,7 +1309,7 @@ html.kb-open .join-hero {
   margin: 0;
   font-weight: 800;
   color: var(--accent);
-  font-size: 1.1rem;
+  font-size: 1.25rem;
 }
 
 .timer-ring {
@@ -1281,7 +1323,7 @@ html.kb-open .join-hero {
   font-weight: 800;
   background:
     conic-gradient(var(--accent) var(--pct), rgba(255, 255, 255, 0.18) 0);
-  box-shadow: inset 0 0 0 8px rgba(14, 13, 31, 0.35);
+  box-shadow: inset 0 0 0 8px rgba(27, 8, 24, 0.35);
 }
 
 .timer-ring span {
@@ -1322,14 +1364,14 @@ html.kb-open .join-hero {
   min-height: max(var(--touch-min), clamp(64px, 14vh, 110px));
   padding: 0.85rem 1rem;
   border: 0;
-  border-radius: 8px;
+  border-radius: 18px;
   background: var(--ans);
   color: var(--ink);
   cursor: pointer;
   text-align: start;
-  font-weight: 800;
+  font-weight: 700;
   font-size: clamp(0.95rem, 2.6vw, 1.15rem);
-  box-shadow: 0 6px 0 rgba(0, 0, 0, 0.28);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 12px 24px -14px rgba(0, 0, 0, 0.7);
   transition: transform 0.12s, filter 0.12s, opacity 0.2s;
   contain: layout paint;
   -webkit-user-select: none;
@@ -1344,8 +1386,8 @@ html.kb-open .join-hero {
 }
 
 .answer-btn:active:not(:disabled) {
-  transform: translateY(3px);
-  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.28);
+  transform: translateY(2px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 6px 14px -10px rgba(0, 0, 0, 0.7);
 }
 
 .answer-btn:disabled {
@@ -1385,7 +1427,7 @@ html.kb-open .join-hero {
 
 .answer-btn.is-wrong {
   filter: grayscale(0.4) brightness(0.7);
-  outline: 3px solid #ff8a9a;
+  outline: 3px solid #ffc2cb;
 }
 
 .answer-btn.is-dim {
@@ -1421,7 +1463,7 @@ html.kb-open .join-hero {
 }
 
 .reveal-stage.wrong h2 {
-  color: #ff8a9a;
+  color: #ffc2cb;
 }
 
 /* Leaderboard */
@@ -1429,9 +1471,9 @@ html.kb-open .join-hero {
   width: min(100%, 420px);
   background: white;
   color: var(--ink);
-  border-radius: 18px;
+  border-radius: 28px;
   padding: 1.25rem;
-  box-shadow: 0 12px 0 rgba(0, 0, 0, 0.2);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 24px 48px -24px rgba(0, 0, 0, 0.7);
 }
 
 .leaderboard h2 {
@@ -1454,18 +1496,18 @@ html.kb-open .join-hero {
   align-items: center;
   gap: 0.65rem;
   padding: 0.7rem 0.85rem;
-  border-radius: 12px;
-  background: #f3f2f7;
+  border-radius: 16px;
+  background: var(--primary-soft);
   font-weight: 700;
   animation: pop 0.35s ease both;
 }
 
 .lb-row.rank-1 {
-  background: linear-gradient(90deg, #ffd60a, #fff3b0);
+  background: linear-gradient(90deg, #fcd34d, #fef3c7);
 }
 
 .lb-row.rank-2 {
-  background: #e8eef8;
+  background: #f5f5f4;
 }
 
 .lb-row.rank-3 {
@@ -1475,8 +1517,8 @@ html.kb-open .join-hero {
 .lb-rank {
   width: 2rem;
   height: 2rem;
-  border-radius: 50%;
-  background: var(--bg);
+  border-radius: 12px;
+  background: var(--primary);
   color: white;
   display: grid;
   place-items: center;
@@ -1485,7 +1527,7 @@ html.kb-open .join-hero {
 
 .lb-score {
   font-variant-numeric: tabular-nums;
-  color: var(--bg);
+  color: var(--primary);
 }
 
 @keyframes pop {
@@ -1726,7 +1768,7 @@ html.kb-open .join-hero {
 @media (max-width: 420px) {
   .home-brand {
     font-size: clamp(2.2rem, 15vw, 3rem);
-    text-shadow: 0 4px 0 rgba(0, 0, 0, 0.2);
+    text-shadow: 0 4px 0 rgba(27, 8, 24, 0.2);
   }
 
   .home-header-actions {

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Render the Pirs brand files: public/favicon.svg and the PNG app icons.
 
-The mark is the bolt ؟ in ink on yellow. Chrome draws the SVG once at 1024 px
+The mark is the bolt ؟ in amber on plum. Chrome draws the SVG once at 1024 px
 and Pillow scales it to each icon size, so every PNG matches favicon.svg.
 The "any" icons keep the rounded square. The maskable and Apple icons fill the
 whole square, because the system applies its own mask, and the maskable mark
@@ -25,8 +25,8 @@ PUBLIC = ROOT / "public"
 OUT = PUBLIC / "icons"
 CHROME = os.environ.get("CHROME", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
 
-YELLOW = "#FFD60A"
-INK = "#16152B"
+PLUM = "#2A0E25"
+AMBER = "#FBBF24"
 RENDER_PX = 1024
 
 
@@ -34,11 +34,11 @@ def icon_svg(*, rounded: bool, scale: float) -> str:
     """The mark on a 100 x 100 grid; (49, 50.7) is its centre."""
     corner = ' rx="22"' if rounded else ""
     return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img" aria-label="پرس">
-  <rect width="100" height="100"{corner} fill="{YELLOW}"/>
-  <g transform="translate(50 50) scale({scale}) translate(-49 -50.7)" fill="none" stroke="{INK}" stroke-linecap="round">
+  <rect width="100" height="100"{corner} fill="{PLUM}"/>
+  <g transform="translate(50 50) scale({scale}) translate(-49 -50.7)" fill="none" stroke="{AMBER}" stroke-linecap="round">
     <path d="M64 30 A15 15 0 0 0 34 30 C34 38 49 39 51 46" stroke-width="11"/>
     <path d="M51 46 L45 59 L55 59 L47 73" stroke-width="8.5" stroke-linejoin="miter"/>
-    <circle cx="47" cy="86" r="6.5" fill="{INK}" stroke="none"/>
+    <circle cx="47" cy="86" r="6.5" fill="{AMBER}" stroke="none"/>
   </g>
 </svg>
 """
