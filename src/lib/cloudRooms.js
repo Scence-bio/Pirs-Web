@@ -1,6 +1,6 @@
 import { questionTimeLimit } from '../data/quizzes'
-import { getFirebase } from './firebase'
-import { noteServerTime, serverNow, syncServerClock } from './serverClock'
+import { getDb, getFirebase } from './firebase'
+import { isClockSettled, noteServerTime, serverNow, syncServerClock } from './serverClock'
 import {
   ROOM_TTL_MS,
   answerKey,
@@ -39,14 +39,15 @@ const SEATS_STORE = 'pirs-seats'
 const SEATS_KEPT = 20
 const EXPIRED_ROOMS_PER_RUN = 10
 
+/** Firestore without an account: everything a player does. */
 async function connect() {
-  const [{ db, auth }, f] = await Promise.all([getFirebase(), import('firebase/firestore')])
-  return { db, auth, f }
+  const [db, f] = await Promise.all([getDb(), import('firebase/firestore')])
+  return { db, f }
 }
 
 /** The host's signed-in account, which owns the room. */
 async function hostAccount() {
-  const { db, auth, f } = await connect()
+  const [{ db, auth }, f] = await Promise.all([getFirebase(), import('firebase/firestore')])
   await auth.authStateReady()
   if (!auth.currentUser) throw new Error('not_signed_in')
   return { db, uid: auth.currentUser.uid, f }
@@ -94,6 +95,23 @@ const toMs = (ts) => (ts && typeof ts.toMillis === 'function' ? ts.toMillis() : 
 
 const expireAt = (f) => f.Timestamp.fromMillis(serverNow() + ROOM_TTL_MS)
 
+/**
+ * Seats, answers and leave notes expire with their room. Taken from the room
+ * itself, they need no clock: a join or an answer never waits to measure one.
+ */
+function roomExpiry(f, room) {
+  if (Number.isFinite(room?.expireAt)) return f.Timestamp.fromMillis(room.expireAt)
+  if (Number.isFinite(room?.createdAt)) return f.Timestamp.fromMillis(room.createdAt + ROOM_TTL_MS)
+  return expireAt(f)
+}
+
+/**
+ * The latest state of each room this page follows, kept by its listener.
+ * `confirmed` means it came from the server (with this page's own changes on
+ * top), so the host may change the room from it without reading it again.
+ */
+const live = new Map()
+
 const refs = {
   room: (f, db, pin) => f.doc(db, 'rooms', pin),
   secret: (f, db, pin) => f.doc(db, 'rooms', pin, 'secret', 'key'),
@@ -113,7 +131,9 @@ function parseRoom(data) {
     return null
   }
   const startedAt = toMs(data.questionStartedAt)
+  const createdAt = toMs(data.createdAt)
   if (startedAt) noteServerTime(startedAt)
+  if (createdAt) noteServerTime(createdAt)
   return {
     pin: data.pin,
     hostUid: data.hostUid,
@@ -127,11 +147,12 @@ function parseRoom(data) {
     scoredIndex: Number.isInteger(data.scoredIndex) ? data.scoredIndex : -1,
     soundEnabled: data.soundEnabled !== false,
     codeOnly: data.codeOnly === true,
-    createdAt: toMs(data.createdAt),
+    createdAt,
+    expireAt: toMs(data.expireAt),
   }
 }
 
-function buildView(room, { players = [], answers = {}, key = null }) {
+function buildView(room, { players = [], answers = {}, key = null, pending = false }) {
   const startedAt = room.questionStartedAt
   const round = {}
   for (const [playerId, a] of Object.entries(answers)) {
@@ -147,6 +168,8 @@ function buildView(room, { players = [], answers = {}, key = null }) {
     quiz: withCorrect(room.quiz, key || room.revealed),
     players: players.map((p) => ({ id: p.id, name: p.name, score: room.scores[p.id] || 0 })),
     answers: { [room.questionIndex]: round },
+    // A change of the host's own that the server has not confirmed yet.
+    pending,
   }
 }
 
@@ -172,7 +195,7 @@ function loadKey(pin) {
 
 function subscribe(pin, session, { onView, onMissing }) {
   const isHost = session.role === 'host'
-  const state = { room: null, players: [], answers: {}, key: keys.get(pin) || null }
+  const state = { room: null, players: [], answers: {}, key: keys.get(pin) || null, pending: false }
   const stops = []
   let stopAnswers = null
   let answersFor = null
@@ -234,15 +257,16 @@ function subscribe(pin, session, { onView, onMissing }) {
 
   const start = () => {
     ;(isHost ? hostAccount() : connect())
-      .then(async ({ db, uid, f }) => {
+      .then(({ db, uid, f }) => {
         if (!alive) return
-        // Timers need the clock offset before the first view: on a fresh page
-        // a phone that runs ahead would otherwise see the question as over.
-        await syncServerClock()
-        if (!alive) return
+        // The room shows at once; the clock is measured beside it, and timers
+        // wait for it only before ending a question (see TimerRing).
+        syncServerClock()
         stops.push(
           f.onSnapshot(
             refs.room(f, db, pin),
+            // The host also hears when its own changes reach the server.
+            { includeMetadataChanges: isHost },
             (snap) => {
               if (!snap.exists()) {
                 if (!snap.metadata.fromCache) missing()
@@ -254,6 +278,8 @@ function subscribe(pin, session, { onView, onMissing }) {
                 return
               }
               state.room = room
+              state.pending = snap.metadata.hasPendingWrites
+              live.set(pin, { room, confirmed: !snap.metadata.fromCache })
               if (isHost && !state.key) {
                 loadKey(pin)
                   .then((key) => {
@@ -276,11 +302,11 @@ function subscribe(pin, session, { onView, onMissing }) {
               if (state.room?.status === 'finished' && state.players.length) return
               state.players = snap.docs
                 .filter((d) => typeof d.get('name') === 'string')
-                .map((d) => ({
-                  id: d.id,
-                  name: d.get('name'),
-                  joinedAt: toMs(d.get('joinedAt')) ?? Number.MAX_SAFE_INTEGER,
-                }))
+                .map((d) => {
+                  const joinedAt = toMs(d.get('joinedAt'))
+                  if (joinedAt) noteServerTime(joinedAt)
+                  return { id: d.id, name: d.get('name'), joinedAt: joinedAt ?? Number.MAX_SAFE_INTEGER }
+                })
                 .sort((a, b) => a.joinedAt - b.joinedAt || a.id.localeCompare(b.id))
               emit()
             },
@@ -303,12 +329,23 @@ function subscribe(pin, session, { onView, onMissing }) {
     clearTimeout(retryId)
     stops.forEach((stop) => stop())
     stopAnswers?.()
+    live.delete(pin)
   }
+}
+
+/** Opens the connection and measures the clock ahead of a join or a new room. */
+function prepare() {
+  connect()
+    .then(() => syncServerClock())
+    .catch(() => {})
 }
 
 async function createRoom({ quiz }) {
   const { db, uid, f } = await hostAccount()
-  await syncServerClock()
+  // The room's expiry is set from the clock; one measurement (usually made
+  // while the host picked the quiz) is enough, a newer one may follow later.
+  if (!isClockSettled()) await syncServerClock()
+  else syncServerClock()
   const shown = publicQuiz(quiz)
   const correct = answerKey(quiz)
   const soundEnabled = quiz.soundEnabled !== false
@@ -369,12 +406,15 @@ async function join(pin, rawName) {
   const name = cleanName(rawName)
   if (!name) return { ok: false, error: 'name' }
   const { db, f } = await connect()
-  const [roomSnap] = await Promise.all([f.getDoc(refs.room(f, db, pin)), syncServerClock()])
+  // Measured beside the join: its first write also opens the channel the seat is written on.
+  syncServerClock()
+  const playerId = playerIdForName(name)
+  const seatRef = refs.player(f, db, pin, playerId)
+  // The room and the seat are read side by side: one round trip, not two.
+  const [roomSnap, seat] = await Promise.all([f.getDoc(refs.room(f, db, pin)), f.getDoc(seatRef)])
   const room = roomSnap.exists() ? parseRoom(roomSnap.data()) : null
   if (!room) return { ok: false, error: 'not_found' }
 
-  const playerId = playerIdForName(name)
-  const seatRef = refs.player(f, db, pin, playerId)
   const joined = (seatName, seatKey, rejoined) => ({
     ok: true,
     playerId,
@@ -385,7 +425,6 @@ async function join(pin, rawName) {
   })
 
   // A seat belongs to the device that holds its key; the same name elsewhere is taken.
-  const seat = await f.getDoc(seatRef)
   if (seat.exists()) {
     const seatKey = recallSeatKey(pin, playerId, room.createdAt)
     return seatKey ? joined(seat.get('name'), seatKey, true) : { ok: false, error: 'taken' }
@@ -393,7 +432,7 @@ async function join(pin, rawName) {
   if (room.status !== 'lobby') return { ok: false, error: 'started' }
 
   const seatKey = randomKey()
-  const expires = expireAt(f)
+  const expires = roomExpiry(f, room)
   // Kept before writing, so a page closed before the reply can still take the seat back.
   rememberSeatKey(pin, playerId, room.createdAt, seatKey)
   const batch = f.writeBatch(db)
@@ -456,7 +495,7 @@ async function leave(pin, session, lastStatus) {
     const batch = f.writeBatch(db)
     batch.set(refs.leave(f, db, pin, session.seatKey), {
       playerId: session.playerId,
-      expireAt: expireAt(f),
+      expireAt: roomExpiry(f, live.get(pin)?.room),
     })
     batch.delete(refs.player(f, db, pin, session.playerId))
     batch.delete(refs.seatKey(f, db, pin, session.playerId))
@@ -479,14 +518,12 @@ async function submitAnswer(pin, session, qi, choice) {
     playerId: session.playerId,
     choice,
     answeredAt: f.serverTimestamp(),
-    expireAt: expireAt(f),
+    expireAt: roomExpiry(f, live.get(pin)?.room),
   })
 }
 
-/** Apply `change(room)` to the room in a transaction; null means no change. */
-async function hostUpdate(pin, change) {
-  const { db, f } = await hostAccount()
-  const ref = refs.room(f, db, pin)
+/** Applies `change(room)` in a transaction, which reads the room on the server first. */
+function hostTransaction(f, db, ref, change) {
   return f.runTransaction(db, async (tx) => {
     const snap = await tx.get(ref)
     const room = snap.exists() ? parseRoom(snap.data()) : null
@@ -495,6 +532,24 @@ async function hostUpdate(pin, change) {
     if (patch) tx.update(ref, patch)
     return room
   })
+}
+
+/**
+ * Applies `change(room)` to the room; null means no change. The host's own
+ * listener already holds the room as the server has it, so the change is
+ * written straight away: the host's screen moves on at the tap and players
+ * see it a round trip sooner than through a transaction. The returned promise
+ * settles once the server has accepted it. Without that state (still loading,
+ * or offline) a transaction reads the room first.
+ */
+async function hostUpdate(pin, change) {
+  const { db, f } = await hostAccount()
+  const ref = refs.room(f, db, pin)
+  const known = live.get(pin)
+  if (!known?.confirmed) return hostTransaction(f, db, ref, change)
+  const patch = change(known.room, f)
+  if (patch) await f.updateDoc(ref, patch)
+  return known.room
 }
 
 function questionPatch(f, room, qi) {
@@ -527,15 +582,20 @@ function startQuestion(pin) {
  */
 async function scoreRound(pin) {
   const { db, f } = await hostAccount()
-  const snap = await f.getDocFromServer(refs.room(f, db, pin))
+  const answersOf = (qi) =>
+    f.getDocsFromServer(f.query(refs.answers(f, db, pin), f.where('qi', '==', qi)))
+  // The room, the key and the answers to the question on screen are read side by side.
+  const expected = live.get(pin)?.room?.questionIndex
+  const [snap, key, early] = await Promise.all([
+    f.getDocFromServer(refs.room(f, db, pin)),
+    loadKey(pin),
+    Number.isInteger(expected) ? answersOf(expected) : null,
+  ])
   const room = snap.exists() ? parseRoom(snap.data()) : null
   if (!room || room.status === 'lobby' || room.status === 'question') return
   const qi = room.questionIndex
   if (room.scoredIndex >= qi) return
-  const key = await loadKey(pin)
-  const answerSnap = await f.getDocsFromServer(
-    f.query(refs.answers(f, db, pin), f.where('qi', '==', qi)),
-  )
+  const answerSnap = early && expected === qi ? early : await answersOf(qi)
   const answers = {}
   answerSnap.forEach((d) => {
     const at = toMs(d.get('answeredAt'))
@@ -545,7 +605,8 @@ async function scoreRound(pin) {
     }
   })
   const points = roundPoints(room.quiz, qi, key[qi], answers)
-  await hostUpdate(pin, (r) => {
+  // Points add up, so they are always written in a transaction.
+  await hostTransaction(f, db, refs.room(f, db, pin), (r) => {
     if (r.questionIndex !== qi || r.scoredIndex >= qi) return null
     const scores = { ...r.scores }
     for (const [playerId, pts] of Object.entries(points)) {
@@ -592,6 +653,7 @@ async function nextQuestion(pin) {
 
 export const cloudRooms = {
   peek: () => null,
+  prepare,
   subscribe,
   createRoom,
   join,
