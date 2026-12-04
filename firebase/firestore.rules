@@ -49,7 +49,7 @@ service cloud.firestore {
     function roomFields() {
       return ['pin', 'hostUid', 'quizId', 'quiz', 'status', 'questionIndex',
         'questionStartedAt', 'questionTimeMs', 'revealed', 'scores', 'scoredIndex',
-        'soundEnabled', 'createdAt', 'expireAt'];
+        'soundEnabled', 'codeOnly', 'createdAt', 'expireAt'];
     }
 
     // An answer is accepted only for the running question, until its time
@@ -66,6 +66,23 @@ service cloud.firestore {
       allow create, update: if request.auth != null
         && request.resource.data.ownerId == request.auth.uid;
       allow delete: if request.auth != null && resource.data.ownerId == request.auth.uid;
+    }
+
+    // Question pictures, shrunk on the device and kept as data URLs (Cloud
+    // Storage needs a billing account). The id is a random key that only its
+    // owner's quizzes and their rooms carry: players read a picture without
+    // signing in, but nobody can list them. A picture never changes.
+    match /images/{imageId} {
+      allow get: if true;
+      allow create: if isAccount()
+        && isKey(imageId)
+        && request.resource.data.keys().hasOnly(['ownerId', 'src', 'createdAt'])
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.src is string
+        && request.resource.data.src.size() <= 400000
+        && request.resource.data.src.matches('data:image/(webp|jpeg|png);base64,[A-Za-z0-9+/]+={0,2}');
+      allow delete: if signedIn() && resource.data.ownerId == request.auth.uid;
     }
 
     // Each device writes the server time here to measure its clock offset.
@@ -99,6 +116,7 @@ service cloud.firestore {
         && request.resource.data.quiz.questions is list
         && request.resource.data.quiz.questions.size() > 0
         && request.resource.data.quiz.questions.size() <= 200
+        && request.resource.data.get('codeOnly', false) is bool
         && request.resource.data.createdAt == request.time
         && validExpiry(request.resource.data.expireAt);
 
@@ -113,6 +131,7 @@ service cloud.firestore {
         && request.resource.data.questionIndex < request.resource.data.quiz.questions.size()
         && request.resource.data.questionTimeMs is int
         && request.resource.data.questionTimeMs <= 120000
+        && request.resource.data.get('codeOnly', false) is bool
         && (request.resource.data.questionStartedAt == resource.data.questionStartedAt
           || request.resource.data.questionStartedAt == request.time);
 

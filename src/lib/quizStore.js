@@ -1,6 +1,7 @@
 import { QUIZZES } from '../data/quizzes'
 import { loadCustomQuizzes, saveCustomQuizzes } from '../data/customQuizzes'
 import { getFirebase, hasFirebase } from './firebase'
+import { deleteImages, uploadQuestionImages } from './questionImages'
 
 function localKey(userId) {
   return `pirs-quizzes-${userId}`
@@ -35,6 +36,7 @@ function docToQuiz(id, data) {
     description: data.description || { ckb: '', ar: '', en: '' },
     timeLimit: data.timeLimit || 20,
     soundEnabled: data.soundEnabled !== false,
+    codeOnly: data.codeOnly === true,
     questions: data.questions || [],
     updatedAt: data.updatedAt || 0,
   }
@@ -54,27 +56,35 @@ export async function listUserQuizzes(user) {
   return loadLocalForUser(user.id)
 }
 
+/** Saves a quiz; with Firebase its new pictures are stored apart and the quiz returned keeps their ids. */
 export async function saveUserQuiz(user, quiz) {
   if (!user) throw new Error('auth_required')
   if (hasFirebase && user.provider === 'firebase') {
     const { db } = await getFirebase()
     const { doc, setDoc } = await import('firebase/firestore')
+    const questions = await uploadQuestionImages(quiz.questions, user.id)
     const now = Date.now()
-    await setDoc(
-      doc(db, 'quizzes', quiz.id),
-      {
-        ownerId: user.id,
-        title: quiz.title,
-        description: quiz.description,
-        timeLimit: quiz.timeLimit,
-        soundEnabled: quiz.soundEnabled !== false,
-        questions: quiz.questions,
-        updatedAt: now,
-        ...(quiz.createdAt ? {} : { createdAt: now }),
-      },
-      { merge: true },
-    )
-    return quiz
+    try {
+      await setDoc(
+        doc(db, 'quizzes', quiz.id),
+        {
+          ownerId: user.id,
+          title: quiz.title,
+          description: quiz.description,
+          timeLimit: quiz.timeLimit,
+          soundEnabled: quiz.soundEnabled !== false,
+          codeOnly: quiz.codeOnly === true,
+          questions,
+          updatedAt: now,
+          ...(quiz.createdAt ? {} : { createdAt: now }),
+        },
+        { merge: true },
+      )
+    } catch (err) {
+      await deleteImages(questions.filter((q, i) => q.image !== quiz.questions[i].image).map((q) => q.image))
+      throw err
+    }
+    return { ...quiz, questions }
   }
   const list = loadLocalForUser(user.id)
   const next = [quiz, ...list.filter((q) => q.id !== quiz.id)]
@@ -86,8 +96,11 @@ export async function removeUserQuiz(user, id) {
   if (!user) throw new Error('auth_required')
   if (hasFirebase && user.provider === 'firebase') {
     const { db } = await getFirebase()
-    const { doc, deleteDoc } = await import('firebase/firestore')
-    await deleteDoc(doc(db, 'quizzes', id))
+    const { doc, deleteDoc, getDoc } = await import('firebase/firestore')
+    const ref = doc(db, 'quizzes', id)
+    const snap = await getDoc(ref).catch(() => null)
+    await deleteDoc(ref)
+    await deleteImages((snap?.get('questions') || []).map((q) => q?.image))
     return
   }
   const next = loadLocalForUser(user.id).filter((q) => q.id !== id)

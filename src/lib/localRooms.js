@@ -175,6 +175,7 @@ async function createRoom({ quiz }) {
     answers: {},
     scoredIndex: -1,
     soundEnabled: quiz.soundEnabled !== false,
+    codeOnly: quiz.codeOnly === true,
     createdAt: now,
     updatedAt: now,
   }
@@ -240,6 +241,10 @@ async function setSound(pin, enabled) {
   update(pin, (r) => (r.soundEnabled === enabled ? r : { ...r, soundEnabled: enabled }))
 }
 
+async function setCodeOnly(pin, enabled) {
+  update(pin, (r) => (r.codeOnly === enabled ? r : { ...r, codeOnly: enabled }))
+}
+
 function questionState(r, qi) {
   return {
     ...r,
@@ -288,6 +293,7 @@ export const localRooms = {
   leave,
   submitAnswer,
   setSound,
+  setCodeOnly,
   startQuestion,
   reveal,
   ensureScored: async () => {},

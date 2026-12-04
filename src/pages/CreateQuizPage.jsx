@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { useLocale } from '../i18n/LocaleContext'
 import { useAuth } from '../context/AuthContext'
@@ -6,19 +6,80 @@ import { useGame } from '../context/GameContext'
 import { ANSWER_SHAPES, clampQuestionTime } from '../data/quizzes'
 import { buildQuizFromForm } from '../data/customQuizzes'
 import { saveUserQuiz } from '../lib/quizStore'
+import { prepareImage } from '../lib/questionImages'
 import { toEasternDigits } from '../utils/format'
 import BrandMark from '../components/BrandMark'
 import LangSwitch from '../components/LangSwitch'
 import MakerIcon from '../components/MakerIcon'
 import ProfileMenu from '../components/ProfileMenu'
 
+let lastUid = 0
+
 function emptyQuestion(timeLimit = 20) {
   return {
+    // Stays with the question when one above it is removed, so a picture still
+    // being prepared lands on the right question.
+    uid: ++lastUid,
     text: '',
     options: ['', '', '', ''],
     correct: 0,
     timeLimit: clampQuestionTime(timeLimit),
+    image: null,
   }
+}
+
+function without(map, key) {
+  const next = { ...map }
+  delete next[key]
+  return next
+}
+
+const imageFileIn = (list) => Array.from(list || []).find((file) => file.type.startsWith('image/'))
+
+function ImageField({ t, image, working, failed, onFile, onRemove }) {
+  const inputRef = useRef(null)
+  const choose = () => inputRef.current?.click()
+
+  return (
+    <div className="qe-image">
+      <span className="qe-image-label">{t.imageLabel}</span>
+      <input
+        ref={inputRef}
+        type="file"
+        accept="image/*"
+        hidden
+        onChange={(e) => {
+          const file = e.target.files?.[0]
+          // Cleared, so choosing the same file again still counts as a change.
+          e.target.value = ''
+          if (file) onFile(file)
+        }}
+      />
+      {image ? (
+        <>
+          <img className="qe-image-preview" src={image} alt="" />
+          <div className="qe-image-actions">
+            <button type="button" className="linkish" onClick={choose} disabled={working}>
+              {working ? t.imageWorking : t.imageChange}
+            </button>
+            <button type="button" className="linkish danger" onClick={onRemove} disabled={working}>
+              {t.imageRemove}
+            </button>
+          </div>
+        </>
+      ) : (
+        <button type="button" className="qe-image-add" onClick={choose} disabled={working}>
+          <span aria-hidden="true">+</span>
+          {working ? t.imageWorking : t.imageAdd}
+        </button>
+      )}
+      {failed && (
+        <p className="qe-image-error" role="alert">
+          {t.imageError}
+        </p>
+      )}
+    </div>
+  )
 }
 
 export default function CreateQuizPage() {
@@ -31,9 +92,29 @@ export default function CreateQuizPage() {
   const [description, setDescription] = useState('')
   const [defaultTime, setDefaultTime] = useState(20)
   const [soundEnabled, setSoundEnabled] = useState(true)
+  const [codeOnly, setCodeOnly] = useState(false)
   const [questions, setQuestions] = useState(() => [emptyQuestion(20), emptyQuestion(20)])
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  // Pictures being prepared or refused, by question uid: 'working' or 'failed'.
+  const [imageState, setImageState] = useState({})
+  const preparing = Object.values(imageState).includes('working')
+
+  useEffect(() => {
+    // A file let go beside a question, or one that is not a picture, would open in the tab and wipe the form.
+    // Question cards take their pictures first; everywhere else refuses the drop.
+    const guard = (e) => {
+      if (e.defaultPrevented || !e.dataTransfer?.types?.includes('Files')) return
+      e.preventDefault()
+      e.dataTransfer.dropEffect = 'none'
+    }
+    window.addEventListener('dragover', guard)
+    window.addEventListener('drop', guard)
+    return () => {
+      window.removeEventListener('dragover', guard)
+      window.removeEventListener('drop', guard)
+    }
+  }, [])
 
   if (!loading && !user) {
     return <Navigate to="/auth?next=/create" replace />
@@ -52,6 +133,23 @@ export default function CreateQuizPage() {
         return { ...q, options }
       }),
     )
+  }
+
+  async function attachImage(uid, file) {
+    setImageState((prev) => ({ ...prev, [uid]: 'working' }))
+    try {
+      const image = await prepareImage(file)
+      setQuestions((prev) => prev.map((q) => (q.uid === uid ? { ...q, image } : q)))
+      setImageState((prev) => without(prev, uid))
+    } catch (err) {
+      console.warn('[image]', err.message)
+      setImageState((prev) => ({ ...prev, [uid]: 'failed' }))
+    }
+  }
+
+  function removeImage(uid) {
+    setQuestions((prev) => prev.map((q) => (q.uid === uid ? { ...q, image: null } : q)))
+    setImageState((prev) => without(prev, uid))
   }
 
   function addQuestion() {
@@ -93,9 +191,9 @@ export default function CreateQuizPage() {
       timeLimit: defaultTime,
       questions,
       soundEnabled,
+      codeOnly,
     })
-    await saveUserQuiz(user, quiz)
-    return quiz
+    return saveUserQuiz(user, quiz)
   }
 
   async function onSave(e) {
@@ -201,10 +299,33 @@ export default function CreateQuizPage() {
             <span>{t.soundEnabled}</span>
           </label>
           <p className="correct-hint">{t.soundHint}</p>
+          <label className="sound-toggle-label">
+            <input type="checkbox" checked={codeOnly} onChange={(e) => setCodeOnly(e.target.checked)} />
+            <span>{t.codeOnlySetting}</span>
+          </label>
+          <p className="correct-hint">{t.codeOnlyHint}</p>
         </section>
 
         {questions.map((q, qi) => (
-          <section key={qi} className="create-card question-editor">
+          <section
+            key={q.uid}
+            className="create-card question-editor"
+            onPaste={(e) => {
+              const file = imageFileIn(e.clipboardData?.files)
+              if (!file) return
+              e.preventDefault()
+              attachImage(q.uid, file)
+            }}
+            onDragOver={(e) => {
+              if (e.dataTransfer?.types?.includes('Files')) e.preventDefault()
+            }}
+            onDrop={(e) => {
+              const file = imageFileIn(e.dataTransfer?.files)
+              if (!file) return
+              e.preventDefault()
+              attachImage(q.uid, file)
+            }}
+          >
             <div className="qe-top">
               <h2>
                 {t.questionOf} {toEasternDigits(qi + 1, locale)}
@@ -225,6 +346,15 @@ export default function CreateQuizPage() {
                 rows={2}
               />
             </label>
+
+            <ImageField
+              t={t}
+              image={q.image}
+              working={imageState[q.uid] === 'working'}
+              failed={imageState[q.uid] === 'failed'}
+              onFile={(file) => attachImage(q.uid, file)}
+              onRemove={() => removeImage(q.uid)}
+            />
 
             <label>
               {t.timePerQuestion}
@@ -278,10 +408,10 @@ export default function CreateQuizPage() {
         {error && <p className="form-error">{error}</p>}
 
         <div className="create-actions">
-          <button type="button" className="btn btn-join" onClick={onSave} disabled={busy}>
+          <button type="button" className="btn btn-join" onClick={onSave} disabled={busy || preparing}>
             {t.saveQuiz}
           </button>
-          <button type="submit" className="btn btn-host" disabled={busy}>
+          <button type="submit" className="btn btn-host" disabled={busy || preparing}>
             {t.saveAndHost}
           </button>
         </div>

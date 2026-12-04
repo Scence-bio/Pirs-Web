@@ -41,7 +41,14 @@ function clampTime(sec, fallback = 20) {
 }
 
 /** Build a quiz object from the create form (single language → all locales). */
-export function buildQuizFromForm({ title, description, timeLimit, questions, soundEnabled = true }) {
+export function buildQuizFromForm({
+  title,
+  description,
+  timeLimit,
+  questions,
+  soundEnabled = true,
+  codeOnly = false,
+}) {
   const id = `custom-${Date.now().toString(36)}`
   const t = title.trim()
   const d = (description || '').trim()
@@ -54,6 +61,7 @@ export function buildQuizFromForm({ title, description, timeLimit, questions, so
       options: { ckb: options, ar: options, en: options },
       correct: Number(q.correct),
       timeLimit: clampTime(q.timeLimit, defaultTime),
+      ...(q.image ? { image: q.image } : {}),
     }
   })
   return {
@@ -68,6 +76,7 @@ export function buildQuizFromForm({ title, description, timeLimit, questions, so
     // Fallback for older clients / display; each question has its own timer
     timeLimit: builtQuestions[0]?.timeLimit ?? defaultTime,
     soundEnabled: soundEnabled !== false,
+    codeOnly: codeOnly === true,
     questions: builtQuestions,
   }
 }

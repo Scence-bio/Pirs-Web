@@ -126,6 +126,7 @@ function parseRoom(data) {
     scores: data.scores || {},
     scoredIndex: Number.isInteger(data.scoredIndex) ? data.scoredIndex : -1,
     soundEnabled: data.soundEnabled !== false,
+    codeOnly: data.codeOnly === true,
     createdAt: toMs(data.createdAt),
   }
 }
@@ -311,6 +312,7 @@ async function createRoom({ quiz }) {
   const shown = publicQuiz(quiz)
   const correct = answerKey(quiz)
   const soundEnabled = quiz.soundEnabled !== false
+  const codeOnly = quiz.codeOnly === true
 
   for (let attempt = 0; attempt < 8; attempt++) {
     const pin = makePin()
@@ -331,6 +333,7 @@ async function createRoom({ quiz }) {
         scores: {},
         scoredIndex: -1,
         soundEnabled,
+        codeOnly,
         createdAt: f.serverTimestamp(),
         expireAt: expires,
       })
@@ -353,6 +356,7 @@ async function createRoom({ quiz }) {
         scores: {},
         scoredIndex: -1,
         soundEnabled,
+        codeOnly,
       },
       { key: correct },
     )
@@ -507,6 +511,12 @@ async function setSound(pin, enabled) {
   await f.updateDoc(refs.room(f, db, pin), { soundEnabled: Boolean(enabled) })
 }
 
+/** Code only: the lobby shows the PIN without the join link and its QR code. */
+async function setCodeOnly(pin, enabled) {
+  const { db, f } = await hostAccount()
+  await f.updateDoc(refs.room(f, db, pin), { codeOnly: Boolean(enabled) })
+}
+
 function startQuestion(pin) {
   return hostUpdate(pin, (r, f) => (r.status === 'lobby' ? questionPatch(f, r, r.questionIndex) : null))
 }
@@ -588,6 +598,7 @@ export const cloudRooms = {
   leave,
   submitAnswer,
   setSound,
+  setCodeOnly,
   startQuestion,
   reveal,
   ensureScored,

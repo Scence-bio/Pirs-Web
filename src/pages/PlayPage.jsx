@@ -7,6 +7,7 @@ import { localize, toEasternDigits } from '../utils/format'
 import { playCorrect, playQuestionStart, playWrong, unlockAudio } from '../lib/sound'
 import { serverNow } from '../lib/serverClock'
 import AnswerGrid from '../components/AnswerGrid'
+import QuestionImage from '../components/QuestionImage'
 import GameLoading from '../components/GameLoading'
 import TimerRing from '../components/TimerRing'
 import Leaderboard from '../components/Leaderboard'
@@ -106,7 +107,7 @@ export default function PlayPage() {
       </header>
 
       {canAnswer && (
-        <div className="question-stage player-stage">
+        <div className={`question-stage player-stage${q.image ? ' has-image' : ''}`}>
           <TimerRing
             startedAt={room.questionStartedAt}
             timeLimit={qTime}
@@ -115,6 +116,7 @@ export default function PlayPage() {
           />
           <p className="pick-hint">{t.pickAnswer}</p>
           <h2 className="question-text sm">{text}</h2>
+          <QuestionImage image={q.image} />
           <AnswerGrid
             options={options}
             selected={null}

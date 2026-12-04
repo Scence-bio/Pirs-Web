@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { questionTimeLimit } from '../data/quizzes'
 import { hasFirebase } from '../lib/firebase'
+import { prefetchImages } from '../lib/questionImages'
 import { findQuiz } from '../lib/quizStore'
 import { rooms } from '../lib/roomStore'
 import { serverNow, syncServerClock } from '../lib/serverClock'
@@ -85,6 +86,16 @@ export function GameProvider({ children }) {
     return () => document.removeEventListener('visibilitychange', onVisible)
   }, [pin])
 
+  // The picture on screen and the next one are fetched ahead, so a question
+  // with a picture does not start with an empty box.
+  const questions = room?.quiz?.questions
+  const imageAt = room?.status === 'lobby' ? 0 : (room?.questionIndex ?? 0)
+  const imageNow = questions?.[imageAt]?.image
+  const imageNext = questions?.[imageAt + 1]?.image
+  useEffect(() => {
+    prefetchImages([imageNow, imageNext])
+  }, [imageNow, imageNext])
+
   // A host that reloads between showing an answer and saving its points
   // finishes the scoring here.
   useEffect(() => {
@@ -152,6 +163,10 @@ export function GameProvider({ children }) {
     (enabled) => asHost((p) => rooms.setSound(p, Boolean(enabled))),
     [asHost],
   )
+  const setCodeOnly = useCallback(
+    (enabled) => asHost((p) => rooms.setCodeOnly(p, Boolean(enabled))),
+    [asHost],
+  )
   const startQuestion = useCallback(() => asHost(rooms.startQuestion), [asHost])
   const revealAnswers = useCallback(() => asHost(rooms.reveal), [asHost])
   const showLeaderboard = useCallback(() => asHost(rooms.showLeaderboard), [asHost])
@@ -206,6 +221,7 @@ export function GameProvider({ children }) {
       hostGame,
       joinGame,
       setSoundEnabled,
+      setCodeOnly,
       startQuestion,
       revealAnswers,
       showLeaderboard,
@@ -222,6 +238,7 @@ export function GameProvider({ children }) {
       hostGame,
       joinGame,
       setSoundEnabled,
+      setCodeOnly,
       startQuestion,
       revealAnswers,
       showLeaderboard,

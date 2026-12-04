@@ -7,6 +7,7 @@ import { localize, toEasternDigits } from '../utils/format'
 import { playQuestionStart, unlockAudio } from '../lib/sound'
 import { REVEAL_DELAY_MS } from '../lib/roomModel'
 import AnswerGrid from '../components/AnswerGrid'
+import QuestionImage from '../components/QuestionImage'
 import GameLoading from '../components/GameLoading'
 import TimerRing from '../components/TimerRing'
 import Leaderboard from '../components/Leaderboard'
@@ -99,7 +100,7 @@ export default function HostPage() {
       </header>
 
       {(room.status === 'question' || room.status === 'reveal') && (
-        <div className="question-stage">
+        <div className={`question-stage${q.image ? ' has-image' : ''}`}>
           {room.status === 'question' && (
             <TimerRing
               startedAt={room.questionStartedAt}
@@ -109,6 +110,7 @@ export default function HostPage() {
             />
           )}
           <h1 className="question-text">{text}</h1>
+          <QuestionImage image={q.image} />
           <AnswerGrid
             options={options}
             correct={q.correct}

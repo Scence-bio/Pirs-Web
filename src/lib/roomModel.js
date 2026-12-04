@@ -12,12 +12,16 @@ export const REVEAL_DELAY_MS = 1500
 
 export const NAME_MAX = 16
 
-/** 128 random bits as hex: seat keys and clock ids. */
+/** 128 random bits as hex: seat keys, clock ids and picture ids. */
 export function randomKey() {
   const bytes = new Uint8Array(16)
   crypto.getRandomValues(bytes)
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
 }
+
+const KEY_PATTERN = /^[0-9a-f]{32}$/
+
+export const isKey = (value) => typeof value === 'string' && KEY_PATTERN.test(value)
 
 export function makePin() {
   const buf = new Uint32Array(1)
@@ -44,6 +48,9 @@ export function publicQuiz(quiz) {
     text: q.text,
     options: q.options,
     timeLimit: questionTimeLimit(quiz, i),
+    // Only the picture's id: every room update reaches every player, so the
+    // picture itself is fetched once per device (see questionImages.js).
+    ...(isKey(q.image) ? { image: q.image } : {}),
   }))
   return {
     id: String(quiz.id || ''),
