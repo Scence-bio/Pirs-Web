@@ -5,7 +5,7 @@ import { useLocale } from '../i18n/LocaleContext'
 import { useGame } from '../context/GameContext'
 import { joinUrlForPin, localize, toEasternDigits } from '../utils/format'
 import { idle } from '../lib/idle'
-import { unlockAudio } from '../lib/sound'
+import { prepareAudio, unlockAudio } from '../lib/sound'
 import { loadHostPage, loadPlayPage, loadResultsPage, preloadRoutes } from '../routes'
 import GameLoading from '../components/GameLoading'
 import LangSwitch from '../components/LangSwitch'
@@ -62,6 +62,10 @@ export default function LobbyPage() {
     if (!role) return undefined
     return idle(() => preloadRoutes(role === 'host' ? loadHostPage : loadPlayPage, loadResultsPage))
   }, [role])
+
+  // Sound is made ready while waiting, so the start of the game does not wait for it.
+  const wantsSound = Boolean(room) && room.soundEnabled !== false
+  useEffect(() => (wantsSound ? idle(prepareAudio) : undefined), [wantsSound])
 
   useEffect(() => {
     if (!room) return
@@ -231,7 +235,7 @@ export default function LobbyPage() {
             onClick={() => {
               if (starting) return
               setStarting(true)
-              unlockAudio()
+              if (soundOn) unlockAudio()
               Promise.resolve(startQuestion())
                 .then((ok) => {
                   if (ok) navigate('/host')

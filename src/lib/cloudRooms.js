@@ -1,6 +1,6 @@
 import { questionTimeLimit } from '../data/quizzes'
 import { getDb, getFirebase } from './firebase'
-import { isClockSettled, noteServerTime, serverNow, syncServerClock } from './serverClock'
+import { isClockSettled, noteServerTime, noteWrite, serverNow, syncServerClock } from './serverClock'
 import {
   ROOM_TTL_MS,
   answerKey,
@@ -446,6 +446,7 @@ async function join(pin, rawName) {
   batch.set(seatRef, { name, joinedAt: f.serverTimestamp(), expireAt: expires })
   batch.set(refs.seatKey(f, db, pin, playerId), { key: seatKey, expireAt: expires })
   try {
+    noteWrite()
     await batch.commit()
   } catch (err) {
     forgetSeatKey(pin, playerId)
@@ -506,6 +507,7 @@ async function leave(pin, session, lastStatus) {
     })
     batch.delete(refs.player(f, db, pin, session.playerId))
     batch.delete(refs.seatKey(f, db, pin, session.playerId))
+    noteWrite()
     await batch.commit()
     forgetSeatKey(pin, session.playerId)
     return
@@ -520,6 +522,7 @@ async function leave(pin, session, lastStatus) {
 
 async function submitAnswer(pin, session, qi, choice) {
   const { db, f } = await connect()
+  noteWrite()
   await f.setDoc(refs.answer(f, db, pin, qi, session.seatKey), {
     qi,
     playerId: session.playerId,

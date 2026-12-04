@@ -3,7 +3,7 @@ import { questionTimeLimit } from '../data/quizzes'
 import { prefetchQuizImages } from '../lib/questionImages'
 import { findQuiz } from '../lib/quizStore'
 import { rooms } from '../lib/roomStore'
-import { isClockSettled, serverNow, syncServerClock } from '../lib/serverClock'
+import { isClockSettled, keepWritesOpen, serverNow, syncServerClock } from '../lib/serverClock'
 import { loadSession, saveSession } from '../lib/session'
 import { markSettled } from '../lib/settle'
 import { useAuth } from './AuthContext'
@@ -204,6 +204,14 @@ export function GameProvider({ children }) {
     if (!session || !room || session.role !== 'player') return null
     return room.answers?.[room.questionIndex]?.[session.playerId] ?? null
   }, [session, room])
+
+  // While a player may still answer, the answer must not wait for the write channel to reopen.
+  const awaitingAnswer = role === 'player' && room?.status === 'question' && !myAnswer
+  const questionKey = room ? `${room.pin}:${room.questionIndex}` : ''
+  useEffect(() => {
+    if (!awaitingAnswer) return undefined
+    return keepWritesOpen()
+  }, [awaitingAnswer, questionKey])
 
   const answerCount = useMemo(() => {
     if (!room) return 0

@@ -12,11 +12,14 @@ const RESYNC_AFTER_MS = 5 * 60 * 1000
 // A measurement stuck on a dead line must not hold the timers forever.
 const MEASURE_TIMEOUT_MS = 12000
 const CLOCK_ID_KEY = 'pirs-clock-id'
+// Firestore closes its write channel after a minute without writes; this leaves a margin.
+const WRITES_CLOSE_AFTER_MS = 55 * 1000
 
 let offsetMs = 0
 let lastSync = 0
 let inflight = null
 let clockId = null
+let lastWriteAt = 0
 // The first measurement has finished (or failed): timers may end questions.
 let settled = !hasFirebase
 const settleListeners = new Set()
@@ -81,6 +84,43 @@ function deviceClockId() {
   return clockId
 }
 
+/** Notes that this page has just sent a write, which keeps the write channel open a minute. */
+export function noteWrite() {
+  lastWriteAt = Date.now()
+}
+
+/**
+ * Keeps the write channel open while a player may still answer. Reopening it
+ * costs two round trips before the next write leaves, so an answer sent after
+ * a long wait in the lobby would be stamped later and earn fewer points. A
+ * small write on this device's clock document goes out instead, when a question
+ * starts after such a wait or before the channel would close during it.
+ * Returns a function that stops it.
+ */
+export function keepWritesOpen() {
+  if (!hasFirebase) return () => {}
+  let timer = 0
+  let stopped = false
+  const check = () => {
+    if (stopped) return
+    const quiet = Date.now() - lastWriteAt
+    if (quiet >= WRITES_CLOSE_AFTER_MS) {
+      noteWrite()
+      Promise.all([getDb(), import('firebase/firestore')])
+        .then(([db, { doc, serverTimestamp, setDoc }]) =>
+          setDoc(doc(db, 'clocks', deviceClockId()), { at: serverTimestamp() }),
+        )
+        .catch((err) => console.warn('[clock]', err?.message))
+    }
+    timer = window.setTimeout(check, WRITES_CLOSE_AFTER_MS - (Date.now() - lastWriteAt))
+  }
+  check()
+  return () => {
+    stopped = true
+    clearTimeout(timer)
+  }
+}
+
 async function measureOffset() {
   const [db, { doc, getDocFromServer, serverTimestamp, setDoc }] = await Promise.all([
     getDb(),
@@ -91,6 +131,7 @@ async function measureOffset() {
   // The first round trip also opens the connection, so take the faster sample.
   for (let i = 0; i < 2; i++) {
     const sent = Date.now()
+    noteWrite()
     await setDoc(ref, { at: serverTimestamp() })
     const acked = Date.now()
     const snap = await getDocFromServer(ref)

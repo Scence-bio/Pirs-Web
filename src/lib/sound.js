@@ -11,6 +11,16 @@ function getCtx() {
   return ctx
 }
 
+/**
+ * Makes the audio context ahead of time, while nothing is waiting on the page.
+ * Making one can hold the page for a moment (a third of a second on some
+ * computers), which must not land on the tap that starts a question or answers
+ * it. It stays silent until a tap unlocks it.
+ */
+export function prepareAudio() {
+  getCtx()
+}
+
 /** Call from a user gesture so later ticks can play. */
 export async function unlockAudio() {
   const c = getCtx()
