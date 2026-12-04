@@ -1993,6 +1993,37 @@ html.kb-open .join-hero {
   }
 }
 
+/*
+ * Phones with little memory (html.lite, see src/lib/adaptive.js): no blur
+ * behind bars, no full-screen grain layer and no endless decoration, which
+ * each cost frames while a question runs. Bars turn solid instead.
+ */
+html.lite body::after {
+  display: none;
+}
+
+html.lite .home-top,
+html.lite .game-bar,
+html.lite .qr-full {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+html.lite .home-top {
+  background: #2c1027;
+}
+
+html.lite .game-bar {
+  background: #26101f;
+}
+
+html.lite .waiting-pulse,
+html.lite .wait-blob,
+html.lite .question-image.loading {
+  animation: none;
+  will-change: auto;
+}
+
 /* Portfolio card: introduces the maker of Pirs once per device */
 .promo {
   position: fixed;

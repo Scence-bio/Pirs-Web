@@ -19,6 +19,15 @@ export function LocaleProvider({ children }) {
     localStorage.setItem(STORAGE_KEY, locale)
   }, [locale, meta.dir])
 
+  // A language chosen in one tab applies to the others too.
+  useEffect(() => {
+    const onStorage = (e) => {
+      if (e.key === STORAGE_KEY && locales.some((l) => l.code === e.newValue)) setLocaleState(e.newValue)
+    }
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
+  }, [])
+
   function setLocale(code) {
     if (locales.some((l) => l.code === code)) setLocaleState(code)
   }

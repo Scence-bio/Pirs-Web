@@ -4,7 +4,9 @@ import { Navigate, useNavigate } from 'react-router-dom'
 import { useLocale } from '../i18n/LocaleContext'
 import { useGame } from '../context/GameContext'
 import { joinUrlForPin, localize, toEasternDigits } from '../utils/format'
+import { idle } from '../lib/idle'
 import { unlockAudio } from '../lib/sound'
+import { loadHostPage, loadPlayPage, loadResultsPage, preloadRoutes } from '../routes'
 import GameLoading from '../components/GameLoading'
 import LangSwitch from '../components/LangSwitch'
 import QrCode from '../components/QrCode'
@@ -53,6 +55,13 @@ export default function LobbyPage() {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [showBigQr, closeBigQr])
+
+  // The game's screens download while everyone waits here, not when the first question starts.
+  const role = session?.role
+  useEffect(() => {
+    if (!role) return undefined
+    return idle(() => preloadRoutes(role === 'host' ? loadHostPage : loadPlayPage, loadResultsPage))
+  }, [role])
 
   useEffect(() => {
     if (!room) return

@@ -84,8 +84,8 @@ function ImageField({ t, image, working, failed, onFile, onRemove }) {
 
 export default function CreateQuizPage() {
   const { t, locale } = useLocale()
-  const { user, loading } = useAuth()
-  const { hostGame } = useGame()
+  const { user, loading, ensureAuth } = useAuth()
+  const { hostGame, prepareGame } = useGame()
   const navigate = useNavigate()
 
   const [title, setTitle] = useState('')
@@ -99,6 +99,14 @@ export default function CreateQuizPage() {
   // Pictures being prepared or refused, by question uid: 'working' or 'failed'.
   const [imageState, setImageState] = useState({})
   const preparing = Object.values(imageState).includes('working')
+
+  // The account decides whether this page may stay; with it, the clock is
+  // measured while the quiz is written, so hosting it starts at once.
+  useEffect(() => {
+    ensureAuth().then((account) => {
+      if (account) prepareGame()
+    })
+  }, [ensureAuth, prepareGame])
 
   useEffect(() => {
     // A file let go beside a question, or one that is not a picture, would open in the tab and wipe the form.

@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext'
 import { useGame } from '../context/GameContext'
 import { QUIZZES, quizTimeRange } from '../data/quizzes'
 import { listUserQuizzes, removeUserQuiz } from '../lib/quizStore'
+import { loadLobbyPage, preloadRoutes } from '../routes'
 import { localize, normalizeDigits, toEasternDigits } from '../utils/format'
 import BrandMark from '../components/BrandMark'
 import LangSwitch from '../components/LangSwitch'
@@ -13,8 +14,8 @@ import ProfileMenu from '../components/ProfileMenu'
 
 export default function HomePage() {
   const { t, locale } = useLocale()
-  const { user } = useAuth()
-  const { joinGame, hostGame, session } = useGame()
+  const { user, loading: accountLoading, ensureAuth, warmAccount } = useAuth()
+  const { joinGame, hostGame, session, prepareGame } = useGame()
   const navigate = useNavigate()
   const [mode, setMode] = useState(null)
   const [pin, setPin] = useState('')
@@ -48,6 +49,17 @@ export default function HomePage() {
     refreshQuizzes()
   }, [refreshQuizzes])
 
+  // A device with an account shows it soon; a join link never waits for one.
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).has('pin')) return undefined
+    return warmAccount()
+  }, [warmAccount])
+
+  // Choosing a quiz takes a while: measure the clock meanwhile, so the room opens at once.
+  useEffect(() => {
+    if (mode === 'host') prepareGame()
+  }, [mode, prepareGame])
+
   useEffect(() => {
     if (user?.displayName && !localStorage.getItem('pirs-nick')) {
       setName(user.displayName)
@@ -79,6 +91,8 @@ export default function HomePage() {
       setJoining(true)
       setError('')
       localStorage.setItem('pirs-nick', trimmed)
+      // The lobby's code downloads beside the join instead of after it.
+      preloadRoutes(loadLobbyPage)
       try {
         const res = await joinGame(cleanPin, trimmed)
         if (!res.ok) {
@@ -164,6 +178,8 @@ export default function HomePage() {
 
   function onPinChange(raw) {
     const next = normalizeDigits(raw)
+    // The first digit opens the connection, so it is ready by the time the PIN is complete.
+    if (next) prepareGame()
     setPin(next)
     setError('')
     if (next.length === 6) {
@@ -193,12 +209,12 @@ export default function HomePage() {
     onPinChange(digits)
   }
 
-  function requireAuth(path) {
-    if (!user) {
-      navigate(`/auth?next=${encodeURIComponent(path)}`)
-      return false
-    }
-    return true
+  /** The account, waiting for it on a device that may have one; otherwise off to signing in. */
+  async function requireAuth(path) {
+    const account = user || (accountLoading ? await ensureAuth() : null)
+    if (account) return true
+    navigate(`/auth?next=${encodeURIComponent(path)}`)
+    return false
   }
 
   function renderQuizCard(quiz, { deletable } = {}) {
@@ -317,9 +333,8 @@ export default function HomePage() {
             <button
               type="button"
               className="btn btn-host"
-              onClick={() => {
-                if (!requireAuth('/?host=1')) return
-                setMode('host')
+              onClick={async () => {
+                if (await requireAuth('/?host=1')) setMode('host')
               }}
             >
               {t.hostCta}
@@ -327,9 +342,8 @@ export default function HomePage() {
             <button
               type="button"
               className="btn btn-create"
-              onClick={() => {
-                if (!requireAuth('/create')) return
-                navigate('/create')
+              onClick={async () => {
+                if (await requireAuth('/create')) navigate('/create')
               }}
             >
               {t.createCta}

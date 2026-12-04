@@ -108,7 +108,8 @@ function roomExpiry(f, room) {
 /**
  * The latest state of each room this page follows, kept by its listener.
  * `confirmed` means it came from the server (with this page's own changes on
- * top), so the host may change the room from it without reading it again.
+ * top), so the host may change the room from it without reading it again;
+ * `pending` means some of those changes have not reached the server yet.
  */
 const live = new Map()
 
@@ -231,9 +232,11 @@ function subscribe(pin, session, { onView, onMissing }) {
       const next = {}
       for (const d of docs) {
         const a = d.data()
+        const answeredAt = toMs(a.answeredAt)
+        if (answeredAt) noteServerTime(answeredAt)
         next[a.playerId] = {
           choice: a.choice,
-          answeredAt: toMs(a.answeredAt),
+          answeredAt,
           pending: d.metadata.hasPendingWrites,
         }
       }
@@ -279,7 +282,11 @@ function subscribe(pin, session, { onView, onMissing }) {
               }
               state.room = room
               state.pending = snap.metadata.hasPendingWrites
-              live.set(pin, { room, confirmed: !snap.metadata.fromCache })
+              live.set(pin, {
+                room,
+                confirmed: !snap.metadata.fromCache,
+                pending: snap.metadata.hasPendingWrites,
+              })
               if (isHost && !state.key) {
                 loadKey(pin)
                   .then((key) => {
@@ -549,6 +556,9 @@ async function hostUpdate(pin, change) {
   if (!known?.confirmed) return hostTransaction(f, db, ref, change)
   const patch = change(known.room, f)
   if (patch) await f.updateDoc(ref, patch)
+  // Nothing to change because an earlier change already did it: wait until the
+  // server has that one too, since what follows (scoring) reads the server.
+  else if (known.pending) await f.waitForPendingWrites(db)
   return known.room
 }
 

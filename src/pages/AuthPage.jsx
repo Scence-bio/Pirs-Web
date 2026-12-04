@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import { useLocale } from '../i18n/LocaleContext'
 import { useAuth } from '../context/AuthContext'
@@ -30,7 +30,7 @@ function GoogleIcon() {
 
 export default function AuthPage() {
   const { t } = useLocale()
-  const { user, loading, signIn, signUp, signInWithGoogle, cloudEnabled } = useAuth()
+  const { user, loading, ensureAuth, signIn, signUp, signInWithGoogle, cloudEnabled } = useAuth()
   const navigate = useNavigate()
   const [params] = useSearchParams()
   const next = params.get('next') || '/'
@@ -42,6 +42,11 @@ export default function AuthPage() {
   const [error, setError] = useState('')
   const [info, setInfo] = useState('')
   const [busy, setBusy] = useState(false)
+
+  // Signing in needs Auth: fetch it while the form is being filled in.
+  useEffect(() => {
+    ensureAuth()
+  }, [ensureAuth])
 
   if (!loading && user) return <Navigate to={next} replace />
 
