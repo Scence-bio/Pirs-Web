@@ -2,7 +2,12 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.jsx'
-import { prefetchFirebase } from './lib/firebase'
+import { markDeviceClass } from './lib/adaptive'
+import { getDb, prefetchDb } from './lib/firebase'
+import { startFonts } from './lib/fonts'
+import { idle } from './lib/idle'
+import { loadSession } from './lib/session'
+import { afterSettled, markSettled } from './lib/settle'
 
 const CHUNK_RELOAD_KEY = 'pirs-chunk-reload'
 
@@ -29,12 +34,6 @@ window.addEventListener('vite:preloadError', (event) => {
   else window.location.assign(import.meta.env.BASE_URL)
 })
 
-function idle(fn, timeout = 2000) {
-  if (typeof window === 'undefined') return
-  if ('requestIdleCallback' in window) window.requestIdleCallback(fn, { timeout })
-  else window.setTimeout(fn, Math.min(timeout, 400))
-}
-
 /** Android Chrome: keep join/auth forms above the soft keyboard */
 function trackKeyboardInset() {
   const root = document.documentElement
@@ -56,22 +55,39 @@ function trackKeyboardInset() {
   sync()
 }
 
-// Paint first, then fonts / SW / Firebase warm-up
-idle(() => {
-  import('@fontsource-variable/vazirmatn/wght.css')
-  import('@fontsource-variable/noto-kufi-arabic/wght.css')
-  import('@fontsource-variable/geist/wght.css')
-  import('@fontsource-variable/schibsted-grotesk/wght.css')
-})
+function storedLocale() {
+  try {
+    return localStorage.getItem('pirs-locale') || 'ckb'
+  } catch {
+    return 'ckb'
+  }
+}
 
-idle(() => {
-  import('virtual:pwa-register')
-    .then(({ registerSW }) => registerSW({ immediate: true }))
-    .catch(() => {})
-}, 3000)
-
-idle(() => prefetchFirebase(), 1500)
+markDeviceClass()
 trackKeyboardInset()
+
+// A join link or a game in progress needs Firestore at once. The home page
+// fetches it once painted, so a join is quick, and then counts as settled.
+const joinLink = new URLSearchParams(window.location.search).has('pin')
+if (joinLink || loadSession()) {
+  prefetchDb()
+} else {
+  idle(() => {
+    const settle = () => idle(markSettled)
+    getDb().then(settle, settle)
+  }, 1500)
+}
+
+startFonts(storedLocale())
+
+// The offline copy fetches the app shell once more, so it waits for the game.
+afterSettled(() =>
+  idle(() => {
+    import('virtual:pwa-register')
+      .then(({ registerSW }) => registerSW({ immediate: true }))
+      .catch(() => {})
+  }),
+)
 
 const root = document.getElementById('root')
 root.replaceChildren()

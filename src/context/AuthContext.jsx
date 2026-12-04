@@ -1,11 +1,13 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
-import { getFirebase, hasFirebase } from '../lib/firebase'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { ACCOUNT_HINT_KEY, accountHint, getAuthClient, hasFirebase, rememberAccount } from '../lib/firebase'
+import { idle } from '../lib/idle'
 import {
   getLocalSession,
   localSignIn,
   localSignOut,
   localSignUp,
 } from '../lib/localAuth'
+import { loadSession } from '../lib/session'
 
 const AuthContext = createContext(null)
 
@@ -19,115 +21,208 @@ function mapFirebaseUser(u) {
   }
 }
 
-function needsAuthSoon() {
-  if (typeof window === 'undefined') return false
-  const path = window.location.pathname
-  return /\/(auth|create|lobby|host|play|results)(\/|$)/.test(path)
+/** Pages that need the account at once: signing in, making a quiz, and every screen of a game this tab hosts. */
+function needsAccountNow() {
+  const { pathname, search } = window.location
+  if (/\/(auth|create)\/?$/.test(pathname)) return true
+  if (new URLSearchParams(search).get('host') === '1') return true
+  if (/\/(lobby|host|play|results)\/?$/.test(pathname)) return loadSession()?.role === 'host'
+  return false
 }
 
-function whenIdle(fn, timeout = 2200) {
-  if (typeof window === 'undefined') return () => {}
-  if ('requestIdleCallback' in window) {
-    const id = window.requestIdleCallback(fn, { timeout })
-    return () => window.cancelIdleCallback?.(id)
+/**
+ * Whether Firebase has kept a signed-in account on this device, read straight
+ * from its storage so the Auth SDK need not be downloaded to find out. null
+ * when that cannot be told.
+ */
+function storedAccount() {
+  const isUserKey = (key) => String(key).startsWith('firebase:authUser:')
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      if (isUserKey(localStorage.key(i))) return Promise.resolve(true)
+    }
+  } catch {
+    return Promise.resolve(null)
   }
-  const id = window.setTimeout(fn, Math.min(timeout, 500))
-  return () => window.clearTimeout(id)
+  if (typeof indexedDB === 'undefined') return Promise.resolve(false)
+  return new Promise((resolve) => {
+    let req
+    try {
+      req = indexedDB.open('firebaseLocalStorageDb')
+    } catch {
+      resolve(null)
+      return
+    }
+    // The database does not exist yet: nothing was ever kept, and it must not be created here.
+    req.onupgradeneeded = () => req.transaction.abort()
+    req.onerror = () => resolve(false)
+    req.onsuccess = () => {
+      const db = req.result
+      const done = (value) => {
+        db.close()
+        resolve(value)
+      }
+      try {
+        if (!db.objectStoreNames.contains('firebaseLocalStorage')) {
+          done(false)
+          return
+        }
+        const keys = db
+          .transaction('firebaseLocalStorage', 'readonly')
+          .objectStore('firebaseLocalStorage')
+          .getAllKeys()
+        keys.onsuccess = () => done(keys.result.some(isUserKey))
+        keys.onerror = () => done(null)
+      } catch {
+        done(null)
+      }
+    }
+  })
 }
 
 export function AuthProvider({ children }) {
-  // Local session paints instantly; Firebase hydrates after first paint
   const [user, setUser] = useState(() => getLocalSession())
-  const [loading, setLoading] = useState(() => hasFirebase && needsAuthSoon())
+  // Known: the account was read, or this device is known to have none.
+  const [known, setKnown] = useState(() => !hasFirebase || accountHint() === false)
+  const hydration = useRef(null)
+  const alive = useRef(true)
+
+  /**
+   * Loads Auth and follows the signed-in account; resolves with the user once
+   * it is known. Players never get here: they need no account.
+   */
+  const hydrate = useCallback(() => {
+    if (!hasFirebase) return Promise.resolve(getLocalSession())
+    if (hydration.current) return hydration.current
+    const run = (async () => {
+      const [auth, { getRedirectResult, onAuthStateChanged }] = await Promise.all([
+        getAuthClient(),
+        import('firebase/auth'),
+      ])
+      getRedirectResult(auth).catch(() => {})
+      return new Promise((resolve) => {
+        onAuthStateChanged(auth, (next) => {
+          rememberAccount(Boolean(next))
+          const mapped = mapFirebaseUser(next) || getLocalSession()
+          if (alive.current) {
+            setUser(mapped)
+            setKnown(true)
+          }
+          resolve(mapped)
+        })
+      })
+    })()
+    hydration.current = run
+    run.catch(() => {
+      // A failed download may be tried again; until then the device counts as signed out.
+      hydration.current = null
+      if (alive.current) {
+        setUser(getLocalSession())
+        setKnown(true)
+      }
+    })
+    return run
+  }, [])
+
+  /** The account, loading Auth first if needed; null when signed out or offline. */
+  const ensureAuth = useCallback(() => hydrate().catch(() => getLocalSession()), [hydrate])
+
+  /**
+   * On pages without a game: loads the account while idle, but only on a
+   * device that has one. Players on a fresh phone never download Auth.
+   */
+  const warmAccount = useCallback(() => {
+    if (!hasFirebase || hydration.current) return () => {}
+    let cancel = () => {}
+    let live = true
+    const later = () => {
+      if (live) cancel = idle(() => hydrate().catch(() => {}), 2500)
+    }
+    const hint = accountHint()
+    if (hint === true) later()
+    else if (hint === null) {
+      storedAccount().then((has) => {
+        if (has === false) {
+          rememberAccount(false)
+          if (alive.current) setKnown(true)
+        } else later()
+      })
+    }
+    return () => {
+      live = false
+      cancel()
+    }
+  }, [hydrate])
 
   useEffect(() => {
-    if (!hasFirebase) {
-      setLoading(false)
-      return undefined
-    }
-
-    let unsub = () => {}
-    let alive = true
-    let cancelIdle = () => {}
-
-    const hydrate = async () => {
-      try {
-        const { auth } = await getFirebase()
-        const { getRedirectResult, onAuthStateChanged } = await import('firebase/auth')
-        if (!alive) return
-        getRedirectResult(auth).catch(() => {})
-        unsub = onAuthStateChanged(auth, (next) => {
-          if (!alive) return
-          setUser(mapFirebaseUser(next) || getLocalSession())
-          setLoading(false)
-        })
-      } catch {
-        if (alive) {
-          setUser(getLocalSession())
-          setLoading(false)
-        }
+    alive.current = true
+    if (!hasFirebase) return undefined
+    if (needsAccountNow()) hydrate().catch(() => {})
+    // Signing in on another tab reaches this one too, unless it is busy playing.
+    const onStorage = (e) => {
+      if (e.key === ACCOUNT_HINT_KEY && e.newValue === '1' && loadSession()?.role !== 'player') {
+        hydrate().catch(() => {})
       }
     }
-
-    if (needsAuthSoon()) {
-      hydrate()
-    } else {
-      // Home / join: paint first; warm auth when the browser is idle
-      setLoading(false)
-      cancelIdle = whenIdle(() => {
-        if (alive) hydrate()
-      }, 2500)
-    }
-
+    window.addEventListener('storage', onStorage)
     return () => {
-      alive = false
-      cancelIdle()
-      unsub()
+      alive.current = false
+      window.removeEventListener('storage', onStorage)
     }
-  }, [])
+  }, [hydrate])
 
-  const signUp = useCallback(async ({ email, password, displayName }) => {
-    if (hasFirebase) {
-      try {
-        const { auth } = await getFirebase()
-        const { createUserWithEmailAndPassword, updateProfile } = await import('firebase/auth')
-        const cred = await createUserWithEmailAndPassword(auth, email.trim(), password)
-        const name = (displayName || email.split('@')[0]).trim().slice(0, 32)
-        if (name) await updateProfile(cred.user, { displayName: name })
-        setUser(mapFirebaseUser({ ...cred.user, displayName: name }))
-        return { ok: true }
-      } catch (err) {
-        if (err.code === 'auth/email-already-in-use') return { ok: false, error: 'exists' }
-        if (err.code === 'auth/weak-password' || err.code === 'auth/invalid-email') {
-          return { ok: false, error: 'invalid' }
+  const signUp = useCallback(
+    async ({ email, password, displayName }) => {
+      if (hasFirebase) {
+        try {
+          await hydrate()
+          const auth = await getAuthClient()
+          const { createUserWithEmailAndPassword, updateProfile } = await import('firebase/auth')
+          const cred = await createUserWithEmailAndPassword(auth, email.trim(), password)
+          const name = (displayName || email.split('@')[0]).trim().slice(0, 32)
+          if (name) await updateProfile(cred.user, { displayName: name })
+          setUser(mapFirebaseUser({ ...cred.user, displayName: name }))
+          return { ok: true }
+        } catch (err) {
+          if (err.code === 'auth/email-already-in-use') return { ok: false, error: 'exists' }
+          if (err.code === 'auth/weak-password' || err.code === 'auth/invalid-email') {
+            return { ok: false, error: 'invalid' }
+          }
+          return { ok: false, error: err.message || 'failed' }
         }
-        return { ok: false, error: err.message || 'failed' }
       }
-    }
-    const res = await localSignUp({ email, password, displayName })
-    if (res.ok && res.user) setUser(res.user)
-    return res
-  }, [])
+      const res = await localSignUp({ email, password, displayName })
+      if (res.ok && res.user) setUser(res.user)
+      return res
+    },
+    [hydrate],
+  )
 
-  const signIn = useCallback(async ({ email, password }) => {
-    if (hasFirebase) {
-      try {
-        const { auth } = await getFirebase()
-        const { signInWithEmailAndPassword } = await import('firebase/auth')
-        await signInWithEmailAndPassword(auth, email.trim(), password)
-        return { ok: true }
-      } catch {
-        return { ok: false, error: 'invalid_creds' }
+  const signIn = useCallback(
+    async ({ email, password }) => {
+      if (hasFirebase) {
+        try {
+          await hydrate()
+          const auth = await getAuthClient()
+          const { signInWithEmailAndPassword } = await import('firebase/auth')
+          await signInWithEmailAndPassword(auth, email.trim(), password)
+          return { ok: true }
+        } catch {
+          return { ok: false, error: 'invalid_creds' }
+        }
       }
-    }
-    const res = await localSignIn({ email, password })
-    if (res.ok) setUser(res.user)
-    return res
-  }, [])
+      const res = await localSignIn({ email, password })
+      if (res.ok) setUser(res.user)
+      return res
+    },
+    [hydrate],
+  )
 
   const signInWithGoogle = useCallback(async () => {
     if (!hasFirebase) return { ok: false, error: 'no_cloud' }
-    const { auth } = await getFirebase()
+    const auth = await getAuthClient()
+    // Follow the account before the window opens; this is instant on the sign-in page.
+    hydrate().catch(() => {})
     const { GoogleAuthProvider, signInWithPopup, signInWithRedirect } = await import('firebase/auth')
     const provider = new GoogleAuthProvider()
     provider.setCustomParameters({ prompt: 'select_account' })
@@ -151,17 +246,18 @@ export function AuthProvider({ children }) {
       }
       return { ok: false, error: err.message || 'failed' }
     }
-  }, [])
+  }, [hydrate])
 
   const signOut = useCallback(async () => {
     if (hasFirebase) {
       try {
-        const { auth } = await getFirebase()
+        const auth = await getAuthClient()
         const { signOut: firebaseSignOut } = await import('firebase/auth')
         await firebaseSignOut(auth)
       } catch {
         /* ignore */
       }
+      rememberAccount(false)
     }
     localSignOut()
     setUser(null)
@@ -170,15 +266,17 @@ export function AuthProvider({ children }) {
   const value = useMemo(
     () => ({
       user,
-      loading,
+      loading: !known,
       isConfigured: hasFirebase,
       cloudEnabled: hasFirebase,
+      ensureAuth,
+      warmAccount,
       signUp,
       signIn,
       signInWithGoogle,
       signOut,
     }),
-    [user, loading, signUp, signIn, signInWithGoogle, signOut],
+    [user, known, ensureAuth, warmAccount, signUp, signIn, signInWithGoogle, signOut],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

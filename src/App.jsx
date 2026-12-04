@@ -5,13 +5,21 @@ import { AuthProvider } from './context/AuthContext'
 import { GameProvider } from './context/GameContext'
 import PortfolioPromo from './components/PortfolioPromo'
 import HomePage from './pages/HomePage'
+import {
+  loadAuthPage,
+  loadCreateQuizPage,
+  loadHostPage,
+  loadLobbyPage,
+  loadPlayPage,
+  loadResultsPage,
+} from './routes'
 
-const CreateQuizPage = lazy(() => import('./pages/CreateQuizPage'))
-const AuthPage = lazy(() => import('./pages/AuthPage'))
-const LobbyPage = lazy(() => import('./pages/LobbyPage'))
-const HostPage = lazy(() => import('./pages/HostPage'))
-const PlayPage = lazy(() => import('./pages/PlayPage'))
-const ResultsPage = lazy(() => import('./pages/ResultsPage'))
+const CreateQuizPage = lazy(loadCreateQuizPage)
+const AuthPage = lazy(loadAuthPage)
+const LobbyPage = lazy(loadLobbyPage)
+const HostPage = lazy(loadHostPage)
+const PlayPage = lazy(loadPlayPage)
+const ResultsPage = lazy(loadResultsPage)
 
 function RouteFallback() {
   return <div className="route-fallback" role="status" aria-live="polite" />

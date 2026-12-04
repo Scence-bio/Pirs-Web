@@ -34,17 +34,22 @@ export default function HostPage() {
     if (room.status === 'finished') navigate('/results', { replace: true })
   }, [room, navigate])
 
+  // Once per question, the moment the host starts it (before the server has stamped its start).
   useEffect(() => {
-    if (!room || room.status !== 'question' || !room.questionStartedAt) return
-    if (lastStartRef.current === room.questionStartedAt) return
-    lastStartRef.current = room.questionStartedAt
+    if (!room || room.status !== 'question') return
+    const tag = `${room.pin}:${room.questionIndex}`
+    if (lastStartRef.current === tag) return
+    lastStartRef.current = tag
     if (room.soundEnabled !== false) {
       unlockAudio().then(() => playQuestionStart())
     }
-  }, [room?.status, room?.questionStartedAt, room?.soundEnabled])
+  }, [room?.status, room?.pin, room?.questionIndex, room?.soundEnabled])
 
   // A pending auto-reveal belongs to one question only.
-  useEffect(() => () => clearTimeout(revealTimerRef.current), [room?.questionStartedAt])
+  useEffect(
+    () => () => clearTimeout(revealTimerRef.current),
+    [room?.questionIndex, room?.questionStartedAt],
+  )
 
   const onExpire = useCallback(() => {
     // Answers tapped just before the end are still travelling; reveal a moment

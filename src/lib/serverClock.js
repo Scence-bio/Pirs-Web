@@ -1,4 +1,4 @@
-import { getFirebase, hasFirebase } from './firebase'
+import { getDb, hasFirebase } from './firebase'
 import { randomKey } from './roomModel'
 
 /**
@@ -9,12 +9,17 @@ import { randomKey } from './roomModel'
  */
 
 const RESYNC_AFTER_MS = 5 * 60 * 1000
+// A measurement stuck on a dead line must not hold the timers forever.
+const MEASURE_TIMEOUT_MS = 12000
 const CLOCK_ID_KEY = 'pirs-clock-id'
 
 let offsetMs = 0
 let lastSync = 0
 let inflight = null
 let clockId = null
+// The first measurement has finished (or failed): timers may end questions.
+let settled = !hasFirebase
+const settleListeners = new Set()
 
 export function serverNow() {
   return Date.now() + offsetMs
@@ -28,6 +33,33 @@ export function noteServerTime(ms) {
   if (!Number.isFinite(ms)) return
   const floor = ms - Date.now()
   if (floor > offsetMs) offsetMs = floor
+}
+
+/**
+ * Whether this device has measured the server clock (or tried and failed, so
+ * its own clock must do). Until then a question's end may still move: a phone
+ * that runs ahead would otherwise end every question early.
+ */
+export function isClockSettled() {
+  return settled
+}
+
+/** Calls `fn` once when the clock settles; returns a function that cancels it. */
+export function onClockSettled(fn) {
+  if (settled) {
+    fn()
+    return () => {}
+  }
+  settleListeners.add(fn)
+  return () => settleListeners.delete(fn)
+}
+
+function settle() {
+  if (settled) return
+  settled = true
+  const waiting = [...settleListeners]
+  settleListeners.clear()
+  waiting.forEach((fn) => fn())
 }
 
 /** A random id per device, so measuring the clock needs no sign-in. */
@@ -50,8 +82,8 @@ function deviceClockId() {
 }
 
 async function measureOffset() {
-  const [{ db }, { doc, getDocFromServer, serverTimestamp, setDoc }] = await Promise.all([
-    getFirebase(),
+  const [db, { doc, getDocFromServer, serverTimestamp, setDoc }] = await Promise.all([
+    getDb(),
     import('firebase/firestore'),
   ])
   const ref = doc(db, 'clocks', deviceClockId())
@@ -70,13 +102,21 @@ async function measureOffset() {
   return best ? best.offset : null
 }
 
+function withTimeout(promise, ms) {
+  let id = 0
+  const timeout = new Promise((_, reject) => {
+    id = setTimeout(() => reject(new Error('clock_timeout')), ms)
+  })
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(id))
+}
+
 export function syncServerClock({ force = false } = {}) {
   if (!hasFirebase) return Promise.resolve(0)
   if (inflight) return inflight
   if (!force && lastSync && Date.now() - lastSync < RESYNC_AFTER_MS) {
     return Promise.resolve(offsetMs)
   }
-  inflight = measureOffset()
+  inflight = withTimeout(measureOffset(), MEASURE_TIMEOUT_MS)
     .then((offset) => {
       if (offset !== null) {
         offsetMs = offset
@@ -90,6 +130,7 @@ export function syncServerClock({ force = false } = {}) {
     })
     .finally(() => {
       inflight = null
+      settle()
     })
   return inflight
 }

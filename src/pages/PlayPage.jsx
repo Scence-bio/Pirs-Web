@@ -5,7 +5,6 @@ import { useGame } from '../context/GameContext'
 import { questionTimeLimit } from '../data/quizzes'
 import { localize, toEasternDigits } from '../utils/format'
 import { playCorrect, playQuestionStart, playWrong, unlockAudio } from '../lib/sound'
-import { serverNow } from '../lib/serverClock'
 import AnswerGrid from '../components/AnswerGrid'
 import QuestionImage from '../components/QuestionImage'
 import GameLoading from '../components/GameLoading'
@@ -42,26 +41,19 @@ export default function PlayPage() {
     }
   }, [room?.status])
 
-  // Clock-based lock in case timer callback is late / tab throttled
-  useEffect(() => {
-    if (!room || room.status !== 'question' || !room.questionStartedAt) return undefined
-    const limitMs = questionTimeLimit(room.quiz, room.questionIndex) * 1000
-    const check = () => {
-      if (serverNow() - room.questionStartedAt >= limitMs) setTimeUp(true)
-    }
-    check()
-    const id = window.setInterval(check, 200)
-    return () => clearInterval(id)
-  }, [room?.status, room?.questionStartedAt, room?.questionIndex, room?.quiz])
+  // The timer locks the answers when time runs out (it keeps running in a
+  // background tab); the server refuses anything later in any case.
 
+  // Once per question, the moment it appears.
   useEffect(() => {
-    if (!room || room.status !== 'question' || !room.questionStartedAt) return
-    if (lastStartRef.current === room.questionStartedAt) return
-    lastStartRef.current = room.questionStartedAt
+    if (!room || room.status !== 'question') return
+    const tag = `${room.pin}:${room.questionIndex}`
+    if (lastStartRef.current === tag) return
+    lastStartRef.current = tag
     if (room.soundEnabled !== false) {
       unlockAudio().then(() => playQuestionStart())
     }
-  }, [room?.status, room?.questionStartedAt, room?.soundEnabled])
+  }, [room?.status, room?.pin, room?.questionIndex, room?.soundEnabled])
 
   useEffect(() => {
     if (room?.status !== 'reveal') return

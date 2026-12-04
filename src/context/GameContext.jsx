@@ -1,36 +1,14 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { questionTimeLimit } from '../data/quizzes'
-import { hasFirebase } from '../lib/firebase'
-import { prefetchImages } from '../lib/questionImages'
+import { prefetchQuizImages } from '../lib/questionImages'
 import { findQuiz } from '../lib/quizStore'
 import { rooms } from '../lib/roomStore'
-import { serverNow, syncServerClock } from '../lib/serverClock'
+import { isClockSettled, serverNow, syncServerClock } from '../lib/serverClock'
+import { loadSession, saveSession } from '../lib/session'
+import { markSettled } from '../lib/settle'
 import { useAuth } from './AuthContext'
 
 const GameContext = createContext(null)
-const SESSION_KEY = 'pirs-session'
-
-function loadSession() {
-  try {
-    const s = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null')
-    if (!s || (s.role !== 'host' && s.role !== 'player')) return null
-    if (!/^\d{6}$/.test(String(s.pin)) || !s.playerId) return null
-    // Online, a player's answers are checked against the seat key; a seat without it is unusable.
-    if (s.role === 'player' && hasFirebase && !/^[0-9a-f]{32}$/.test(s.seatKey || '')) return null
-    return s
-  } catch {
-    return null
-  }
-}
-
-function saveSession(session) {
-  try {
-    if (!session) localStorage.removeItem(SESSION_KEY)
-    else localStorage.setItem(SESSION_KEY, JSON.stringify(session))
-  } catch {
-    /* storage unavailable */
-  }
-}
 
 const warn = (label) => (err) => console.warn(`[${label}]`, err?.message || err)
 
@@ -39,12 +17,14 @@ export function GameProvider({ children }) {
   const [session, setSession] = useState(loadSession)
   const [room, setRoom] = useState(() => (session ? rooms.peek(session.pin) : null))
   const sessionRef = useRef(session)
+  const savedRef = useRef(null)
   const roomRef = useRef(room)
   const scoringRef = useRef('')
 
   useEffect(() => {
     sessionRef.current = session
-    saveSession(session)
+    saveSession(session, savedRef.current)
+    if (session) savedRef.current = session
   }, [session])
 
   useEffect(() => {
@@ -66,6 +46,7 @@ export function GameProvider({ children }) {
           if (view?.pin === pin) setRoom(view)
         },
         onMissing: () => {
+          markSettled()
           const last = roomRef.current
           // A finished game stays on screen after the host closes the room.
           if (last?.pin === pin && last.status === 'finished') return
@@ -86,20 +67,23 @@ export function GameProvider({ children }) {
     return () => document.removeEventListener('visibilitychange', onVisible)
   }, [pin])
 
-  // The picture on screen and the next one are fetched ahead, so a question
-  // with a picture does not start with an empty box.
-  const questions = room?.quiz?.questions
+  // Every picture still to come is fetched ahead, one by one from the one on
+  // screen, while players wait in the lobby: no question starts with an empty
+  // box. Once the first is in, the game has what it needs and extras
+  // (webfonts, the offline copy) may use the line.
+  const inRoom = Boolean(room)
+  const imageList = room?.quiz?.questions?.map((q) => q.image || '').join(',') ?? ''
   const imageAt = room?.status === 'lobby' ? 0 : (room?.questionIndex ?? 0)
-  const imageNow = questions?.[imageAt]?.image
-  const imageNext = questions?.[imageAt + 1]?.image
   useEffect(() => {
-    prefetchImages([imageNow, imageNext])
-  }, [imageNow, imageNext])
+    if (!inRoom) return
+    prefetchQuizImages(imageList.split(','), imageAt).finally(markSettled)
+  }, [inRoom, imageList, imageAt])
 
   // A host that reloads between showing an answer and saving its points
-  // finishes the scoring here.
+  // finishes the scoring here. A change still on its way to the server is
+  // left alone: scoring reads the server, which does not have it yet.
   useEffect(() => {
-    if (role !== 'host' || !room) return
+    if (role !== 'host' || !room || room.pending) return
     if (room.status !== 'reveal' && room.status !== 'leaderboard' && room.status !== 'finished') return
     if ((room.scoredIndex ?? -1) >= room.questionIndex) return
     const tag = `${room.pin}:${room.questionIndex}`
@@ -107,6 +91,14 @@ export function GameProvider({ children }) {
     scoringRef.current = tag
     rooms.ensureScored(room.pin).catch(warn('score'))
   }, [role, room])
+
+  /**
+   * While a player types the PIN or a host picks a quiz: opens the connection
+   * and measures the clock, so joining or creating the room waits for neither.
+   */
+  const prepareGame = useCallback(() => {
+    rooms.prepare?.()
+  }, [])
 
   const hostGame = useCallback(
     async (quizId, quizOverride = null) => {
@@ -132,9 +124,14 @@ export function GameProvider({ children }) {
       res = await rooms.join(clean, name)
     } catch (err) {
       warn('join')(err)
+      markSettled()
       return { ok: false, error: 'network' }
     }
-    if (!res.ok) return res
+    if (!res.ok) {
+      // A join link that failed leaves a plain home page: nothing more to wait for.
+      markSettled()
+      return res
+    }
     setRoom(res.view)
     setSession({
       role: 'player',
@@ -179,7 +176,9 @@ export function GameProvider({ children }) {
     const qi = r.questionIndex
     if (r.answers?.[qi]?.[s.playerId]) return
     const limitMs = questionTimeLimit(r.quiz, qi) * 1000
-    if (!r.questionStartedAt || serverNow() - r.questionStartedAt >= limitMs) return
+    if (!r.questionStartedAt) return
+    // Before the clock is measured, the server judges whether the answer came in time.
+    if (isClockSettled() && serverNow() - r.questionStartedAt >= limitMs) return
     rooms.submitAnswer(s.pin, s, qi, choice).catch(warn('answer'))
   }, [])
 
@@ -220,6 +219,7 @@ export function GameProvider({ children }) {
       answerCount,
       hostGame,
       joinGame,
+      prepareGame,
       setSoundEnabled,
       setCodeOnly,
       startQuestion,
@@ -237,6 +237,7 @@ export function GameProvider({ children }) {
       answerCount,
       hostGame,
       joinGame,
+      prepareGame,
       setSoundEnabled,
       setCodeOnly,
       startQuestion,

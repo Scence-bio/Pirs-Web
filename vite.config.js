@@ -13,14 +13,10 @@ export default defineConfig({
     VitePWA({
       registerType: 'autoUpdate',
       injectRegister: false,
-      includeAssets: [
-        'favicon.svg',
-        'icons/apple-touch-icon.png',
-        'icons/icon-192.png',
-        'icons/icon-512.png',
-        'icons/maskable-192.png',
-        'icons/maskable-512.png',
-      ],
+      // The offline copy holds what the game draws, not install icons: a
+      // first visit on a slow line should not download them in the background.
+      includeAssets: ['favicon.svg'],
+      includeManifestIcons: false,
       manifest: {
         id: base,
         name: 'پرس — یاریی پرسیار',
@@ -72,11 +68,11 @@ export default defineConfig({
         // Precache shell + core UI; Firebase/fonts load on demand via runtime cache
         globPatterns: ['**/*.{html,ico,png,svg,webmanifest,css,js}'],
         globIgnores: [
+          'icons/**',
+          'icons.svg',
+          'brand-logo.png',
           '**/firebase-*.js',
-          '**/fonts-*.js',
-          '**/fonts-*.css',
-          '**/*vazirmatn*',
-          '**/*bricolage*',
+          '**/fontFaces-*.js',
           '**/CreateQuizPage-*.js',
           '**/AuthPage-*.js',
           '**/LobbyPage-*.js',
@@ -86,6 +82,8 @@ export default defineConfig({
         ],
         navigateFallback: `${base}index.html`,
         navigateFallbackDenylist: [/^\/api/],
+        // Firebase's own traffic matches no route, so it bypasses the worker
+        // entirely: a live game connection gains nothing from a stop on the way.
         runtimeCaching: [
           {
             urlPattern: ({ url }) => /\/assets\/firebase-.*\.js$/.test(url.pathname),
@@ -112,15 +110,6 @@ export default defineConfig({
               expiration: { maxEntries: 40, maxAgeSeconds: 60 * 60 * 24 * 30 },
             },
           },
-          {
-            urlPattern: ({ url }) =>
-              url.hostname.includes('googleapis.com') ||
-              url.hostname.includes('gstatic.com') ||
-              url.hostname.includes('firestore.googleapis.com') ||
-              url.hostname.includes('identitytoolkit.googleapis.com') ||
-              url.hostname.includes('securetoken.googleapis.com'),
-            handler: 'NetworkOnly',
-          },
         ],
       },
       devOptions: {
@@ -135,13 +124,23 @@ export default defineConfig({
     cssMinify: true,
     rollupOptions: {
       output: {
-        manualChunks(id) {
-          if (id.includes('node_modules/firebase')) return 'firebase'
-          if (id.includes('node_modules/react-router')) return 'router'
-          if (id.includes('node_modules/react-dom') || id.includes('node_modules/react/')) {
-            return 'react'
-          }
-          if (id.includes('@fontsource-variable')) return 'fonts'
+        codeSplitting: {
+          groups: [
+            // Players need Firestore only. Everything it shares with Auth stays
+            // here (the higher priority wins), so Firestore never pulls Auth in.
+            {
+              name: 'firebase',
+              test: /node_modules[\\/](?:@firebase[\\/](?!auth[\\/])|firebase[\\/](?!auth[\\/])|idb[\\/]|tslib[\\/])/,
+              priority: 30,
+            },
+            {
+              name: 'firebase-auth',
+              test: /node_modules[\\/](?:@firebase[\\/]auth[\\/]|firebase[\\/]auth[\\/])/,
+              priority: 20,
+            },
+            { name: 'router', test: /node_modules[\\/]react-router/, priority: 10 },
+            { name: 'react', test: /node_modules[\\/](?:react|react-dom|scheduler)[\\/]/, priority: 10 },
+          ],
         },
       },
     },

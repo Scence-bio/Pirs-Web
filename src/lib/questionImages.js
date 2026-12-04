@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { getFirebase } from './firebase'
+import { firestoreDocUrl, getDb, getFirebase } from './firebase'
 import { isKey, randomKey } from './roomModel'
 
 /**
@@ -10,6 +10,10 @@ import { isKey, randomKey } from './roomModel'
  *
  * Quizzes and rooms keep only the id, and each device fetches a picture once.
  * Without Firebase (accounts kept on the device) the data URL stays in the quiz.
+ *
+ * Players read pictures through a plain request rather than the game's own
+ * connection: there a picture of 200 KB would hold back every update queued
+ * behind it, such as the next question starting.
  */
 
 const MAX_SIDE = 1024
@@ -88,7 +92,8 @@ export async function prepareImage(file) {
   }
 }
 
-async function firestore() {
+/** Firestore as the quiz's owner, for storing and removing pictures. */
+async function ownerFirestore() {
   const [{ db }, f] = await Promise.all([getFirebase(), import('firebase/firestore')])
   return { db, f }
 }
@@ -103,7 +108,7 @@ const loads = new Map()
 export async function uploadQuestionImages(questions, ownerId) {
   const fresh = questions.map((q) => (isImageData(q.image) ? q.image : null))
   if (!fresh.some(Boolean)) return questions
-  const { db, f } = await firestore()
+  const { db, f } = await ownerFirestore()
   const ids = fresh.map((src) => (src ? randomKey() : null))
   const results = await Promise.allSettled(
     ids.map(
@@ -131,31 +136,67 @@ export async function uploadQuestionImages(questions, ownerId) {
 export async function deleteImages(refs) {
   const ids = [...new Set(refs.filter(isImageId))]
   if (!ids.length) return
-  const { db, f } = await firestore()
+  const { db, f } = await ownerFirestore()
   await Promise.allSettled(ids.map((id) => f.deleteDoc(f.doc(db, 'images', id))))
   ids.forEach((id) => loads.delete(id))
 }
 
-async function fetchImage(id, tries) {
+// Set when plain requests fail where Firestore works (a blocked address, say).
+let restBlocked = false
+
+/** One picture through the REST API: undefined if it could not be asked, null if it is gone. */
+async function readImageRest(id, priority) {
+  const url = firestoreDocUrl(`images/${id}`)
+  if (!url) return undefined
+  const res = await fetch(`${url}?mask.fieldPaths=src`, { credentials: 'omit', priority })
+  if (res.status === 404) return null
+  if (!res.ok) throw new Error(`images ${res.status}`)
+  const body = await res.json()
+  return body?.fields?.src?.stringValue ?? null
+}
+
+async function readImageSdk(id) {
+  const [db, f] = await Promise.all([getDb(), import('firebase/firestore')])
+  const snap = await f.getDoc(f.doc(db, 'images', id))
+  return snap.exists() ? snap.get('src') : null
+}
+
+async function readImage(id, priority) {
+  if (!restBlocked) {
+    try {
+      const src = await readImageRest(id, priority)
+      if (src !== undefined) return src
+    } catch (err) {
+      console.warn('[image request]', err.message)
+      const src = await readImageSdk(id)
+      restBlocked = true
+      return src
+    }
+  }
+  return readImageSdk(id)
+}
+
+async function fetchImage(id, tries, priority) {
   try {
-    const { db, f } = await firestore()
-    const snap = await f.getDoc(f.doc(db, 'images', id))
-    const src = snap.exists() ? snap.get('src') : null
+    const src = await readImage(id, priority)
     return isImageData(src) ? src : null
   } catch (err) {
     if (tries <= 1) throw err
     await new Promise((resolve) => setTimeout(resolve, RETRY_MS))
-    return fetchImage(id, tries - 1)
+    return fetchImage(id, tries - 1, priority)
   }
 }
 
-/** A question's picture as a data URL, or null if it has none or it cannot be loaded. */
-export function loadImage(ref) {
+/**
+ * A question's picture as a data URL, or null if it has none or it cannot be
+ * loaded. Pictures fetched ahead go at low priority, behind the game's data.
+ */
+export function loadImage(ref, priority = 'high') {
   if (isImageData(ref)) return Promise.resolve(ref)
   if (!isImageId(ref)) return Promise.resolve(null)
   let load = loads.get(ref)
   if (!load) {
-    load = fetchImage(ref, LOAD_TRIES).catch((err) => {
+    load = fetchImage(ref, LOAD_TRIES, priority).catch((err) => {
       // Forgotten, so the next question that needs it tries again.
       loads.delete(ref)
       console.warn('[image]', err.message)
@@ -166,10 +207,32 @@ export function loadImage(ref) {
   return load
 }
 
-export function prefetchImages(refs) {
-  refs.forEach((ref) => {
-    if (isImageId(ref)) loadImage(ref)
-  })
+let queue = []
+let pumping = false
+
+async function pump() {
+  if (pumping) return
+  pumping = true
+  try {
+    // One at a time, so the picture needed next is never split with later ones.
+    while (queue.length) await loadImage(queue.shift(), 'low')
+  } finally {
+    pumping = false
+  }
+}
+
+/**
+ * Fetches a quiz's pictures ahead, one after another from question `from` on,
+ * while players wait in the lobby or look at the leaderboard. Resolves once
+ * the picture of question `from` is in (at once if it has none).
+ */
+export function prefetchQuizImages(refs, from = 0) {
+  const ahead = refs.slice(Math.max(0, from)).filter(isImageId)
+  // The newest screen decides the order; pictures already in are skipped quickly.
+  queue = [...new Set(ahead)]
+  pump()
+  const first = refs[from]
+  return isImageId(first) ? loadImage(first, 'low') : Promise.resolve(null)
 }
 
 /** { src, state } for a question's picture; state is none, loading, ready or failed. */
