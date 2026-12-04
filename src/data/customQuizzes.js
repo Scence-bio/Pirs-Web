@@ -60,7 +60,8 @@ export function buildQuizFromForm({
       text: { ckb: text, ar: text, en: text },
       options: { ckb: options, ar: options, en: options },
       correct: Number(q.correct),
-      timeLimit: clampTime(q.timeLimit, defaultTime),
+      // A question without a time of its own takes the quiz's.
+      timeLimit: q.timeLimit == null ? defaultTime : clampTime(q.timeLimit, defaultTime),
       ...(q.image ? { image: q.image } : {}),
     }
   })

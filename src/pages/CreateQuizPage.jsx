@@ -15,7 +15,7 @@ import ProfileMenu from '../components/ProfileMenu'
 
 let lastUid = 0
 
-function emptyQuestion(timeLimit = 20) {
+function emptyQuestion() {
   return {
     // Stays with the question when one above it is removed, so a picture still
     // being prepared lands on the right question.
@@ -23,7 +23,8 @@ function emptyQuestion(timeLimit = 20) {
     text: '',
     options: ['', '', '', ''],
     correct: 0,
-    timeLimit: clampQuestionTime(timeLimit),
+    // Follows the quiz's time until this question's own slider moves.
+    timeLimit: null,
     image: null,
   }
 }
@@ -93,7 +94,7 @@ export default function CreateQuizPage() {
   const [defaultTime, setDefaultTime] = useState(20)
   const [soundEnabled, setSoundEnabled] = useState(true)
   const [codeOnly, setCodeOnly] = useState(false)
-  const [questions, setQuestions] = useState(() => [emptyQuestion(20), emptyQuestion(20)])
+  const [questions, setQuestions] = useState(() => [emptyQuestion(), emptyQuestion()])
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   // Pictures being prepared or refused, by question uid: 'working' or 'failed'.
@@ -161,7 +162,7 @@ export default function CreateQuizPage() {
   }
 
   function addQuestion() {
-    setQuestions((prev) => [...prev, emptyQuestion(defaultTime)])
+    setQuestions((prev) => [...prev, emptyQuestion()])
   }
 
   function removeQuestion(index) {
@@ -169,9 +170,9 @@ export default function CreateQuizPage() {
   }
 
   function applyDefaultToAll() {
-    const next = clampQuestionTime(defaultTime)
-    setQuestions((prev) => prev.map((q) => ({ ...q, timeLimit: next })))
+    setQuestions((prev) => prev.map((q) => ({ ...q, timeLimit: null })))
   }
+  const ownTimes = questions.some((q) => q.timeLimit != null)
 
   function validate() {
     if (!title.trim()) return t.createErrTitle
@@ -295,9 +296,11 @@ export default function CreateQuizPage() {
             </div>
           </label>
           <p className="correct-hint">{t.timeDefaultHint}</p>
-          <button type="button" className="linkish apply-time-all" onClick={applyDefaultToAll}>
-            {t.applyTimeToAll}
-          </button>
+          {ownTimes && (
+            <button type="button" className="linkish apply-time-all" onClick={applyDefaultToAll}>
+              {t.applyTimeToAll}
+            </button>
+          )}
           <label className="sound-toggle-label">
             <input
               type="checkbox"

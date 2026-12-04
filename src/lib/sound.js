@@ -1,5 +1,7 @@
 /** Lightweight Web Audio cues — no asset files. */
 
+import { idle } from './idle'
+
 let ctx = null
 let unlocked = false
 
@@ -21,12 +23,16 @@ export function prepareAudio() {
   getCtx()
 }
 
-/** Call from a user gesture so later ticks can play. */
+/**
+ * Turns the sound on. Browsers let it start only inside a tap or key press;
+ * asked at any other time, it waits for the next one.
+ */
 export async function unlockAudio() {
   const c = getCtx()
   if (!c) return false
   try {
-    if (c.state === 'suspended') await c.resume()
+    // Safari also has 'interrupted': a call, or another app took the sound.
+    if (c.state !== 'running') await c.resume()
     unlocked = c.state === 'running'
   } catch {
     unlocked = false
@@ -34,10 +40,45 @@ export async function unlockAudio() {
   return unlocked
 }
 
+const GESTURES = ['touchend', 'mousedown', 'keydown', 'click']
+
+/**
+ * For game screens that want sound: the context is made while the page is
+ * idle, and any tap or key press turns the sound on while it is still off.
+ * A player who joined from a link may not have tapped anything yet, and
+ * Safari stops the sound after a call. Only a context that already exists is
+ * resumed, so no tap waits for one to be made. Returns a function that stops.
+ */
+export function readyAudio() {
+  const cancel = idle(prepareAudio)
+  const onGesture = (e) => {
+    if (!e.isTrusted || !ctx || (unlocked && ctx.state === 'running')) return
+    unlockAudio()
+  }
+  for (const type of GESTURES) document.addEventListener(type, onGesture, { capture: true, passive: true })
+  return () => {
+    cancel()
+    for (const type of GESTURES) document.removeEventListener(type, onGesture, { capture: true })
+  }
+}
+
+/**
+ * Plays a cue now. While the browser still holds the sound back, the cue is
+ * dropped: played at the next tap it would come seconds late.
+ */
+export function playNow(cue) {
+  const asked = performance.now()
+  unlockAudio().then((on) => {
+    if (on && performance.now() - asked < 500) cue()
+  })
+}
+
 function tone({ freq = 880, duration = 0.06, type = 'sine', gain = 0.08, when = 0 }) {
+  if (!unlocked) return
   const c = getCtx()
-  if (!c || !unlocked) return
-  if (c.state === 'suspended') {
+  if (!c) return
+  if (c.state !== 'running') {
+    // Scheduled now, it would sound whenever the context runs again.
     c.resume().catch(() => {})
     return
   }

@@ -4,8 +4,7 @@ import { useLocale } from '../i18n/LocaleContext'
 import { useGame } from '../context/GameContext'
 import { questionTimeLimit } from '../data/quizzes'
 import { localize, toEasternDigits } from '../utils/format'
-import { idle } from '../lib/idle'
-import { playQuestionStart, prepareAudio, unlockAudio } from '../lib/sound'
+import { playNow, playQuestionStart, readyAudio, unlockAudio } from '../lib/sound'
 import { REVEAL_DELAY_MS } from '../lib/roomModel'
 import AnswerGrid from '../components/AnswerGrid'
 import QuestionImage from '../components/QuestionImage'
@@ -37,7 +36,7 @@ export default function HostPage() {
 
   // After a reload, or when sound is turned on: ready before the next question needs it.
   const wantsSound = Boolean(room) && room.soundEnabled !== false
-  useEffect(() => (wantsSound ? idle(prepareAudio) : undefined), [wantsSound])
+  useEffect(() => (wantsSound ? readyAudio() : undefined), [wantsSound])
 
   // Once per question, the moment the host starts it (before the server has stamped its start).
   useEffect(() => {
@@ -46,7 +45,7 @@ export default function HostPage() {
     if (lastStartRef.current === tag) return
     lastStartRef.current = tag
     if (room.soundEnabled !== false) {
-      unlockAudio().then(() => playQuestionStart())
+      playNow(playQuestionStart)
     }
   }, [room?.status, room?.pin, room?.questionIndex, room?.soundEnabled])
 

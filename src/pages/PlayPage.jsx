@@ -4,8 +4,7 @@ import { useLocale } from '../i18n/LocaleContext'
 import { useGame } from '../context/GameContext'
 import { questionTimeLimit } from '../data/quizzes'
 import { localize, toEasternDigits } from '../utils/format'
-import { idle } from '../lib/idle'
-import { playCorrect, playQuestionStart, playWrong, prepareAudio, unlockAudio } from '../lib/sound'
+import { playCorrect, playNow, playQuestionStart, playWrong, readyAudio, unlockAudio } from '../lib/sound'
 import AnswerGrid from '../components/AnswerGrid'
 import QuestionImage from '../components/QuestionImage'
 import GameLoading from '../components/GameLoading'
@@ -36,7 +35,7 @@ export default function PlayPage() {
 
   // After a reload, or when sound is turned on: ready before the next answer needs it.
   const wantsSound = Boolean(room) && room.soundEnabled !== false
-  useEffect(() => (wantsSound ? idle(prepareAudio) : undefined), [wantsSound])
+  useEffect(() => (wantsSound ? readyAudio() : undefined), [wantsSound])
 
   // If host already moved on, lock answers even before local timer fires
   useEffect(() => {
@@ -56,7 +55,7 @@ export default function PlayPage() {
     if (lastStartRef.current === tag) return
     lastStartRef.current = tag
     if (room.soundEnabled !== false) {
-      unlockAudio().then(() => playQuestionStart())
+      playNow(playQuestionStart)
     }
   }, [room?.status, room?.pin, room?.questionIndex, room?.soundEnabled])
 

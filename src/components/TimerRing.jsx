@@ -74,8 +74,8 @@ export default function TimerRing({ startedAt, timeLimit, onExpire, sound = fals
     <div
       className={`timer-ring ${urgent ? 'urgent' : ''}`}
       style={{ '--pct': `${pct}%` }}
-      aria-live="polite"
-      aria-atomic="true"
+      // A timer is read when asked; announced, it would speak over the question every second.
+      role="timer"
     >
       <span>{toEasternDigits(seconds, locale)}</span>
     </div>

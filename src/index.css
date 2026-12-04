@@ -313,6 +313,8 @@ a {
 .create-card {
   background: white;
   color: var(--ink);
+  /* The page is dark; fields, boxes and sliders on this white card are not. */
+  color-scheme: light;
   border-radius: 16px;
   padding: 1.15rem;
   display: flex;
@@ -385,6 +387,15 @@ a {
 
 .linkish.danger {
   color: var(--red);
+}
+
+/* The plain link colours are meant for the dark ground. */
+.create-card .linkish {
+  color: var(--primary-dark);
+}
+
+.create-card .linkish.danger {
+  color: #be123c;
 }
 
 .correct-hint {
@@ -884,7 +895,8 @@ html.kb-open .join-hero {
 .home-hero {
   text-align: center;
   padding: clamp(0.75rem, 3vw, 2rem) 0 clamp(0.75rem, 2vw, 1.5rem);
-  animation: pop 0.55s ease both;
+  /* A fade from nothing would hide the title and the join form while a slow phone loads. */
+  animation: rise 0.55s ease both;
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -1537,6 +1549,16 @@ html.kb-open .join-hero {
   }
   to {
     opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+/* Like pop, without the fade. */
+@keyframes rise {
+  from {
+    transform: scale(0.96) translateY(10px);
+  }
+  to {
     transform: scale(1) translateY(0);
   }
 }
