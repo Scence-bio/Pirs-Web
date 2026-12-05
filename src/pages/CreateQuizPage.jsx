@@ -108,6 +108,7 @@ export default function CreateQuizPage() {
   const navigate = useNavigate()
   const kept = useRef({ shared: false, createdAt: null })
   const loadedFor = useRef(null)
+  const seenId = useRef(quizId || null)
 
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
@@ -132,10 +133,23 @@ export default function CreateQuizPage() {
 
   useEffect(() => {
     if (!quizId) {
-      loadedFor.current = null
-      setDraft('ready')
+      if (seenId.current) {
+        seenId.current = null
+        loadedFor.current = null
+        kept.current = { shared: false, createdAt: null }
+        setTitle('')
+        setDescription('')
+        setDefaultTime(20)
+        setSoundEnabled(true)
+        setCodeOnly(false)
+        setQuestions([emptyQuestion(), emptyQuestion()])
+        setError('')
+        setImageState({})
+        setDraft('ready')
+      }
       return undefined
     }
+    seenId.current = quizId
     if (!user) return undefined
     const key = `${user.id}:${quizId}`
     if (loadedFor.current === key) return undefined

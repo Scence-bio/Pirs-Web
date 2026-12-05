@@ -27,6 +27,12 @@ function saveLocalForUser(userId, list) {
   localStorage.setItem(localKey(userId), JSON.stringify(list))
 }
 
+function timeOf(value) {
+  if (typeof value === 'number' && Number.isFinite(value)) return value
+  if (value && typeof value.toMillis === 'function') return value.toMillis()
+  return null
+}
+
 function docToQuiz(id, data) {
   return {
     id,
@@ -40,7 +46,7 @@ function docToQuiz(id, data) {
     shared: data.shared === true,
     questions: data.questions || [],
     updatedAt: data.updatedAt || 0,
-    createdAt: data.createdAt || null,
+    createdAt: timeOf(data.createdAt),
   }
 }
 
