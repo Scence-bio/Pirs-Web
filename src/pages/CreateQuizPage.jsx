@@ -200,7 +200,8 @@ export default function CreateQuizPage() {
   }, [])
 
   if (!loading && !user) {
-    return <Navigate to="/auth?next=/create" replace />
+    const next = quizId ? `/create/${quizId}` : '/create'
+    return <Navigate to={`/auth?next=${encodeURIComponent(next)}`} replace />
   }
 
   function updateQuestion(index, patch) {
@@ -269,12 +270,15 @@ export default function CreateQuizPage() {
     }
     setError('')
     const quiz = buildQuizFromForm({
+      id: quizId,
       title,
       description,
       timeLimit: defaultTime,
       questions,
       soundEnabled,
       codeOnly,
+      shared: kept.current.shared,
+      createdAt: kept.current.createdAt,
     })
     return saveUserQuiz(user, quiz)
   }
@@ -325,14 +329,19 @@ export default function CreateQuizPage() {
 
       <div className="create-head">
         <div>
-          <h1>{t.createTitle}</h1>
-          <p>{t.createSubtitle}</p>
+          <h1>{editing ? t.editTitle : t.createTitle}</h1>
+          <p>
+            {draft === 'missing' ? t.quizMissing : editing ? t.editSubtitle : t.createSubtitle}
+          </p>
         </div>
         <Link to="/" className="linkish">
           {t.backHome}
         </Link>
       </div>
 
+      {draft === 'loading' && <p className="muted">{t.loading}</p>}
+
+      {draft === 'ready' && (
       <form className="create-form" onSubmit={onSaveAndHost}>
         <section className="create-card">
           <label>
@@ -505,6 +514,7 @@ export default function CreateQuizPage() {
           </button>
         </div>
       </form>
+      )}
     </div>
   )
 }

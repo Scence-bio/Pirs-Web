@@ -40,6 +40,7 @@ function docToQuiz(id, data) {
     shared: data.shared === true,
     questions: data.questions || [],
     updatedAt: data.updatedAt || 0,
+    createdAt: data.createdAt || null,
   }
 }
 
@@ -75,12 +76,15 @@ export async function saveUserQuiz(user, quiz) {
   if (!user) throw new Error('auth_required')
   if (hasFirebase && user.provider === 'firebase') {
     const { db } = await getFirebase()
-    const { doc, setDoc } = await import('firebase/firestore')
+    const { doc, getDoc, setDoc } = await import('firebase/firestore')
+    const ref = doc(db, 'quizzes', quiz.id)
+    const previous = await getDoc(ref).catch(() => null)
+    const previousImages = (previous?.get('questions') || []).map((q) => q?.image)
     const questions = await uploadQuestionImages(quiz.questions, user.id)
     const now = Date.now()
     try {
       await setDoc(
-        doc(db, 'quizzes', quiz.id),
+        ref,
         {
           ownerId: user.id,
           title: quiz.title,
@@ -99,6 +103,8 @@ export async function saveUserQuiz(user, quiz) {
       await deleteImages(questions.filter((q, i) => q.image !== quiz.questions[i].image).map((q) => q.image))
       throw err
     }
+    const keptImages = new Set(questions.map((q) => q.image))
+    await deleteImages(previousImages.filter((id) => id && !keptImages.has(id)))
     return { ...quiz, questions }
   }
   const list = loadLocalForUser(user.id)

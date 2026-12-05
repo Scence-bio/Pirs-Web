@@ -258,14 +258,23 @@ export default function HomePage() {
           </span>
         </button>
         {deletable && (
-          <button
-            type="button"
-            className="quiz-delete"
-            onClick={(e) => onDelete(e, quiz.id)}
-            aria-label={t.deleteQuiz}
-          >
-            {t.deleteQuiz}
-          </button>
+          <div className="quiz-card-actions">
+            <button
+              type="button"
+              className="quiz-edit"
+              onClick={() => navigate(`/create/${quiz.id}`)}
+            >
+              {t.editQuiz}
+            </button>
+            <button
+              type="button"
+              className="quiz-delete"
+              onClick={(e) => onDelete(e, quiz.id)}
+              aria-label={t.deleteQuiz}
+            >
+              {t.deleteQuiz}
+            </button>
+          </div>
         )}
       </div>
     )
