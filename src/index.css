@@ -1319,6 +1319,17 @@ html.kb-open .join-hero {
   line-height: 1.5;
 }
 
+.quiz-shared {
+  display: inline-block;
+  margin: 0 0 0.55rem;
+  padding: 0.15rem 0.55rem;
+  border-radius: 999px;
+  background: #46178f;
+  color: #fff;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
 .quiz-meta {
   font-size: 0.82rem;
   font-weight: 700;

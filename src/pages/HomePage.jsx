@@ -4,7 +4,7 @@ import { useLocale } from '../i18n/LocaleContext'
 import { useAuth } from '../context/AuthContext'
 import { useGame } from '../context/GameContext'
 import { QUIZZES, quizTimeRange } from '../data/quizzes'
-import { listUserQuizzes, removeUserQuiz } from '../lib/quizStore'
+import { listSharedQuizzes, listUserQuizzes, removeUserQuiz } from '../lib/quizStore'
 import { loadLobbyPage, preloadRoutes } from '../routes'
 import { localize, normalizeDigits, shortNickname, textDir, toEasternDigits } from '../utils/format'
 import BrandMark from '../components/BrandMark'
@@ -26,6 +26,7 @@ export default function HomePage() {
   const [hosting, setHosting] = useState(false)
   const [hostError, setHostError] = useState('')
   const [myQuizzes, setMyQuizzes] = useState([])
+  const [sharedQuizzes, setSharedQuizzes] = useState([])
   const [loadingQuizzes, setLoadingQuizzes] = useState(false)
   const pinRef = useRef(null)
   const nameRef = useRef(null)
@@ -35,13 +36,18 @@ export default function HomePage() {
   const joinLock = useRef(false)
 
   const refreshQuizzes = useCallback(async () => {
-    if (!user) {
-      setMyQuizzes([])
-      return
-    }
     setLoadingQuizzes(true)
     try {
-      setMyQuizzes(await listUserQuizzes(user))
+      const [mine, shared] = await Promise.all([
+        user ? listUserQuizzes(user) : Promise.resolve([]),
+        listSharedQuizzes().catch((err) => {
+          console.warn(err)
+          return []
+        }),
+      ])
+      setMyQuizzes(mine)
+      const mineIds = new Set(mine.map((q) => q.id))
+      setSharedQuizzes(shared.filter((q) => !mineIds.has(q.id)))
     } catch (err) {
       console.warn(err)
     } finally {
@@ -50,8 +56,8 @@ export default function HomePage() {
   }, [user])
 
   useEffect(() => {
-    refreshQuizzes()
-  }, [refreshQuizzes])
+    if (mode === 'host') refreshQuizzes()
+  }, [mode, refreshQuizzes])
 
   // A device with an account shows it soon; a join link never waits for one.
   useEffect(() => {
@@ -238,6 +244,7 @@ export default function HomePage() {
           <p>
             <UserText text={localize(quiz.description, locale)} />
           </p>
+          {quiz.shared && <span className="quiz-shared">{t.forEveryone}</span>}
           <span className="quiz-meta">
             {toEasternDigits(quiz.questions.length, locale)} {t.questions}
             {/* A middle dot beside Eastern Arabic digits reads as zero. */}
@@ -404,7 +411,10 @@ export default function HomePage() {
           )}
 
           <h3 className="quiz-section-title">{t.readyQuizzes}</h3>
-          <div className="quiz-grid">{QUIZZES.map((quiz) => renderQuizCard(quiz))}</div>
+          <div className="quiz-grid">
+            {sharedQuizzes.map((quiz) => renderQuizCard(quiz))}
+            {QUIZZES.map((quiz) => renderQuizCard(quiz))}
+          </div>
         </section>
       )}
     </div>

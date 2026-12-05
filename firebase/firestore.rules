@@ -62,9 +62,13 @@ service cloud.firestore {
     }
 
     match /quizzes/{quizId} {
-      allow read: if request.auth != null && resource.data.ownerId == request.auth.uid;
+      // A shared quiz is readable by anyone, so every host can start it.
+      // Correct answers stay in this document; the live room never copies them.
+      allow read: if resource.data.shared == true
+        || (request.auth != null && resource.data.ownerId == request.auth.uid);
       allow create, update: if request.auth != null
-        && request.resource.data.ownerId == request.auth.uid;
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.get('shared', false) is bool;
       allow delete: if request.auth != null && resource.data.ownerId == request.auth.uid;
     }
 

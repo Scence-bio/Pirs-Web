@@ -1,5 +1,3 @@
-import { SOM_FINAL_QUIZZES } from './somFinalQuizzes'
-
 export const ANSWER_SHAPES = [
   { id: 0, shape: 'triangle', symbol: '▲', color: '#fb7185' },
   { id: 1, shape: 'diamond', symbol: '◆', color: '#7dd3fc' },
@@ -8,7 +6,6 @@ export const ANSWER_SHAPES = [
 ]
 
 export const QUIZZES = [
-  ...SOM_FINAL_QUIZZES,
   {
     id: 'web-basics',
     title: {

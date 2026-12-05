@@ -1,6 +1,6 @@
 import { QUIZZES } from '../data/quizzes'
 import { loadCustomQuizzes, saveCustomQuizzes } from '../data/customQuizzes'
-import { getFirebase, hasFirebase } from './firebase'
+import { getDb, getFirebase, hasFirebase } from './firebase'
 import { deleteImages, uploadQuestionImages } from './questionImages'
 
 function localKey(userId) {
@@ -37,6 +37,7 @@ function docToQuiz(id, data) {
     timeLimit: data.timeLimit || 20,
     soundEnabled: data.soundEnabled !== false,
     codeOnly: data.codeOnly === true,
+    shared: data.shared === true,
     questions: data.questions || [],
     updatedAt: data.updatedAt || 0,
   }
@@ -54,6 +55,19 @@ export async function listUserQuizzes(user) {
       .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
   }
   return loadLocalForUser(user.id)
+}
+
+/** Quizzes an account has opened for every host, not only its owner. */
+export async function listSharedQuizzes() {
+  if (!hasFirebase) return []
+  const db = await getDb()
+  if (!db) return []
+  const { collection, getDocs, query, where } = await import('firebase/firestore')
+  const q = query(collection(db, 'quizzes'), where('shared', '==', true))
+  const snap = await getDocs(q)
+  return snap.docs
+    .map((d) => docToQuiz(d.id, d.data()))
+    .sort((a, b) => (a.updatedAt || 0) - (b.updatedAt || 0))
 }
 
 /** Saves a quiz; with Firebase its new pictures are stored apart and the quiz returned keeps their ids. */
@@ -74,6 +88,7 @@ export async function saveUserQuiz(user, quiz) {
           timeLimit: quiz.timeLimit,
           soundEnabled: quiz.soundEnabled !== false,
           codeOnly: quiz.codeOnly === true,
+          shared: quiz.shared === true,
           questions,
           updatedAt: now,
           ...(quiz.createdAt ? {} : { createdAt: now }),
@@ -110,6 +125,17 @@ export async function removeUserQuiz(user, id) {
 export async function findQuiz(id, user) {
   const builtIn = QUIZZES.find((q) => q.id === id)
   if (builtIn) return builtIn
+  if (hasFirebase) {
+    const db = await getDb()
+    if (db) {
+      const { doc, getDoc } = await import('firebase/firestore')
+      const snap = await getDoc(doc(db, 'quizzes', id)).catch(() => null)
+      if (snap?.exists()) {
+        const quiz = docToQuiz(snap.id, snap.data())
+        if (quiz.shared || (user && quiz.ownerId === user.id)) return quiz
+      }
+    }
+  }
   if (user) {
     const mine = await listUserQuizzes(user)
     const found = mine.find((q) => q.id === id)
