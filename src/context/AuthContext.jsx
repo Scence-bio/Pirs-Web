@@ -11,20 +11,26 @@ import { loadSession } from '../lib/session'
 
 const AuthContext = createContext(null)
 
+const METHODS = { 'google.com': 'google', password: 'password' }
+
 function mapFirebaseUser(u) {
   if (!u) return null
+  const methods = (u.providerData || []).map((p) => METHODS[p?.providerId]).filter(Boolean)
   return {
     id: u.uid,
     email: u.email,
     displayName: u.displayName || u.email?.split('@')[0] || 'User',
     provider: 'firebase',
+    // How this account signs in: 'google', 'password' or both.
+    methods: methods.length ? methods : ['password'],
+    createdAt: Date.parse(u.metadata?.creationTime || '') || null,
   }
 }
 
-/** Pages that need the account at once: signing in, making a quiz, and every screen of a game this tab hosts. */
+/** Pages that need the account at once: signing in, the account page, making a quiz, and every screen of a game this tab hosts. */
 function needsAccountNow() {
   const { pathname, search } = window.location
-  if (/\/(auth|create)\/?$/.test(pathname)) return true
+  if (/\/(auth|account|create)\/?$/.test(pathname)) return true
   if (new URLSearchParams(search).get('host') === '1') return true
   if (/\/(lobby|host|play|results)\/?$/.test(pathname)) return loadSession()?.role === 'host'
   return false
@@ -263,6 +269,14 @@ export function AuthProvider({ children }) {
     setUser(null)
   }, [])
 
+  /** Reads the account again after the account page changed it (a new name, say). */
+  const refreshUser = useCallback(async () => {
+    const auth = hasFirebase ? await getAuthClient().catch(() => null) : null
+    const next = mapFirebaseUser(auth?.currentUser) || getLocalSession()
+    if (alive.current) setUser(next)
+    return next
+  }, [])
+
   const value = useMemo(
     () => ({
       user,
@@ -275,8 +289,9 @@ export function AuthProvider({ children }) {
       signIn,
       signInWithGoogle,
       signOut,
+      refreshUser,
     }),
-    [user, known, ensureAuth, warmAccount, signUp, signIn, signInWithGoogle, signOut],
+    [user, known, ensureAuth, warmAccount, signUp, signIn, signInWithGoogle, signOut, refreshUser],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

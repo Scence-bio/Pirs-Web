@@ -10,6 +10,7 @@ import { loadHostPage, loadPlayPage, loadResultsPage, preloadRoutes } from '../r
 import GameLoading from '../components/GameLoading'
 import LangSwitch from '../components/LangSwitch'
 import QrCode from '../components/QrCode'
+import UserText from '../components/UserText'
 
 function QrGlyph({ crossed }) {
   return (
@@ -127,7 +128,9 @@ export default function LobbyPage() {
 
       <div className="lobby-main">
         <p className="eyebrow">{t.lobbyTitle}</p>
-        <h1>{title}</h1>
+        <h1>
+          <UserText text={title} />
+        </h1>
 
         {isHost ? (
           <section className={`pin-board join-board${codeOnly ? ' code-only' : ''}`} aria-label={t.joinWays}>
@@ -220,7 +223,7 @@ export default function LobbyPage() {
             <ul className="player-chips">
               {room.players.map((p) => (
                 <li key={p.id} className={p.id === session.playerId ? 'me' : ''}>
-                  {p.name}
+                  <UserText text={p.name} />
                 </li>
               ))}
             </ul>

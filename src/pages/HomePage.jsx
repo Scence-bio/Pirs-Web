@@ -6,16 +6,17 @@ import { useGame } from '../context/GameContext'
 import { QUIZZES, quizTimeRange } from '../data/quizzes'
 import { listUserQuizzes, removeUserQuiz } from '../lib/quizStore'
 import { loadLobbyPage, preloadRoutes } from '../routes'
-import { localize, normalizeDigits, toEasternDigits } from '../utils/format'
+import { localize, normalizeDigits, shortNickname, textDir, toEasternDigits } from '../utils/format'
 import BrandMark from '../components/BrandMark'
 import LangSwitch from '../components/LangSwitch'
 import MakerIcon from '../components/MakerIcon'
 import ProfileMenu from '../components/ProfileMenu'
+import UserText from '../components/UserText'
 
 export default function HomePage() {
   const { t, locale } = useLocale()
   const { user, loading: accountLoading, ensureAuth, warmAccount } = useAuth()
-  const { joinGame, hostGame, session, prepareGame } = useGame()
+  const { joinGame, hostGame, session, room, prepareGame } = useGame()
   const navigate = useNavigate()
   const [mode, setMode] = useState(null)
   const [pin, setPin] = useState('')
@@ -28,6 +29,9 @@ export default function HomePage() {
   const [loadingQuizzes, setLoadingQuizzes] = useState(false)
   const pinRef = useRef(null)
   const nameRef = useRef(null)
+  // A swipe back in the middle of a game lands here: one tap returns to it.
+  const liveGame = Boolean(session && room && room.pin === session.pin && room.status !== 'finished')
+  const gamePath = room?.status === 'lobby' ? '/lobby' : session?.role === 'host' ? '/host' : '/play'
   const joinLock = useRef(false)
 
   const refreshQuizzes = useCallback(async () => {
@@ -62,7 +66,8 @@ export default function HomePage() {
 
   useEffect(() => {
     if (user?.displayName && !localStorage.getItem('pirs-nick')) {
-      setName(user.displayName)
+      // A full name is often longer than a nickname may be: whole words that fit.
+      setName(shortNickname(user.displayName))
     }
   }, [user])
 
@@ -77,7 +82,8 @@ export default function HomePage() {
   const attemptJoin = useCallback(
     async (pinValue, nameValue) => {
       const cleanPin = normalizeDigits(pinValue)
-      const trimmed = String(nameValue || '').trim().slice(0, 16)
+      // By characters, as the room does: a cut emoji would make the join fail.
+      const trimmed = Array.from(String(nameValue || '').trim()).slice(0, 16).join('').trim()
       if (cleanPin.length < 6 || !trimmed || joinLock.current) return false
 
       // Already seated in this room — just open lobby
@@ -136,7 +142,7 @@ export default function HomePage() {
       return
     }
 
-    const nick = (localStorage.getItem('pirs-nick') || user?.displayName || '').trim()
+    const nick = (localStorage.getItem('pirs-nick') || shortNickname(user?.displayName)).trim()
     if (fromUrl.length === 6 && nick) {
       const guardKey = `pirs-deeplink:${fromUrl}:${nick.toLowerCase()}`
       if (sessionStorage.getItem(guardKey) === '1') return
@@ -226,8 +232,12 @@ export default function HomePage() {
           disabled={hosting}
           onClick={() => onHost(quiz.id)}
         >
-          <h3>{localize(quiz.title, locale)}</h3>
-          <p>{localize(quiz.description, locale)}</p>
+          <h3>
+            <UserText text={localize(quiz.title, locale)} />
+          </h3>
+          <p>
+            <UserText text={localize(quiz.description, locale)} />
+          </p>
           <span className="quiz-meta">
             {toEasternDigits(quiz.questions.length, locale)} {t.questions}
             {/* A middle dot beside Eastern Arabic digits reads as zero. */}
@@ -273,6 +283,12 @@ export default function HomePage() {
           <h1 className="home-brand">{t.brand}</h1>
           <p className="join-hint">{t.joinHint}</p>
 
+          {liveGame && (
+            <button type="button" className="btn btn-host resume-game" onClick={() => navigate(gamePath)}>
+              {t.backToGame}
+            </button>
+          )}
+
           <form className="join-hero" onSubmit={onJoinSubmit}>
             <label className="join-pin-label" htmlFor="join-pin">
               {t.enterPin}
@@ -307,6 +323,7 @@ export default function HomePage() {
                 setError('')
               }}
               placeholder={t.nicknamePlaceholder}
+              dir={textDir(name)}
               maxLength={16}
               autoComplete="nickname"
               enterKeyHint="go"

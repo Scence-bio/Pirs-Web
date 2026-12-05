@@ -494,6 +494,16 @@ async function clearExpiredRooms(f, db, uid, keepPin) {
   }
 }
 
+/** Every room this account hosts, whatever its state: for deleting the account. */
+async function deleteHostedRooms() {
+  const { db, uid, f } = await hostAccount()
+  const snap = await f.getDocs(f.query(f.collection(db, 'rooms'), f.where('hostUid', '==', uid)))
+  for (const room of snap.docs) {
+    await deleteRoom(f, db, room.id)
+  }
+  return snap.size
+}
+
 async function leave(pin, session, lastStatus) {
   if (session.role === 'player') {
     // After the game starts a seat stays, so scores and results stay whole.
@@ -679,4 +689,5 @@ export const cloudRooms = {
   ensureScored,
   showLeaderboard,
   nextQuestion,
+  deleteHostedRooms,
 }

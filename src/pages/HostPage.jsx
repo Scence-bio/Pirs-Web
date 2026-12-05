@@ -3,7 +3,7 @@ import { Navigate, useNavigate } from 'react-router-dom'
 import { useLocale } from '../i18n/LocaleContext'
 import { useGame } from '../context/GameContext'
 import { questionTimeLimit } from '../data/quizzes'
-import { localize, toEasternDigits } from '../utils/format'
+import { localize, textDir, toEasternDigits } from '../utils/format'
 import { playNow, playQuestionStart, readyAudio, unlockAudio } from '../lib/sound'
 import { REVEAL_DELAY_MS } from '../lib/roomModel'
 import AnswerGrid from '../components/AnswerGrid'
@@ -11,6 +11,7 @@ import QuestionImage from '../components/QuestionImage'
 import GameLoading from '../components/GameLoading'
 import TimerRing from '../components/TimerRing'
 import Leaderboard from '../components/Leaderboard'
+import UserText from '../components/UserText'
 
 export default function HostPage() {
   const { t, locale } = useLocale()
@@ -118,7 +119,9 @@ export default function HostPage() {
               sound={soundOn}
             />
           )}
-          <h1 className="question-text">{text}</h1>
+          <h1 className="question-text">
+            <UserText text={text} />
+          </h1>
           <QuestionImage image={q.image} />
           <AnswerGrid
             options={options}
@@ -126,6 +129,7 @@ export default function HostPage() {
             reveal={room.status === 'reveal'}
             disabled
             big
+            dir={textDir(text)}
           />
           <div className="host-actions">
             {room.status === 'question' && (

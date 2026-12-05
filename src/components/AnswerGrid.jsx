@@ -1,5 +1,6 @@
 import { memo } from 'react'
 import { ANSWER_SHAPES } from '../data/quizzes'
+import UserText from './UserText'
 
 function AnswerGrid({
   options,
@@ -9,6 +10,7 @@ function AnswerGrid({
   disabled = false,
   onSelect,
   big = false,
+  dir,
 }) {
   return (
     <div className={`answer-grid ${big ? 'answer-grid-big' : ''}`}>
@@ -35,7 +37,9 @@ function AnswerGrid({
             <span className="answer-symbol" aria-hidden="true">
               {shape.symbol}
             </span>
-            <span className="answer-text">{opt}</span>
+            <span className="answer-text">
+              <UserText text={opt} dir={dir} />
+            </span>
           </button>
         )
       })}

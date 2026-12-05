@@ -511,6 +511,7 @@ a {
 .home-screen,
 .create-screen,
 .auth-screen,
+.account-screen,
 .lobby-screen,
 .results-screen {
   width: min(100% - (var(--page-pad) * 2) - (var(--safe-inline) * 2), var(--page-max));
@@ -560,6 +561,10 @@ html.kb-open .join-hero {
   border: 1px solid rgba(255, 255, 255, 0.1);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
+  /* The blur makes the header a layer of its own, so the profile menu cannot rise
+     above the page below it. Lifted, the menu stays on top and takes its clicks. */
+  position: relative;
+  z-index: 10;
 }
 
 .home-top > * {
@@ -753,9 +758,15 @@ html.kb-open .join-hero {
   color: #57534e;
 }
 
+/* A long name with no spaces wraps inside the menu instead of pushing it wider. */
+.profile-dropdown-who {
+  min-width: 0;
+}
+
 .profile-dropdown-head strong {
   display: block;
   font-size: 0.95rem;
+  overflow-wrap: anywhere;
 }
 
 .profile-dropdown-head p {
@@ -780,7 +791,8 @@ html.kb-open .join-hero {
   width: 100%;
   border: 0;
   background: rgba(226, 27, 60, 0.1);
-  color: var(--red);
+  /* Dark enough to read on the white menu; the page's pink is for dark grounds. */
+  color: #be123c;
   font-weight: 800;
   border-radius: 10px;
   padding: 0.7rem 0.85rem;
@@ -790,6 +802,21 @@ html.kb-open .join-hero {
 
 .profile-signout:hover {
   background: rgba(226, 27, 60, 0.16);
+}
+
+.profile-account {
+  display: block;
+  margin: 0 0 0.45rem;
+  padding: 0.7rem 0.85rem;
+  border-radius: 10px;
+  background: rgba(135, 45, 112, 0.1);
+  color: var(--primary-dark);
+  font-weight: 800;
+  text-decoration: none;
+}
+
+.profile-account:hover {
+  background: rgba(135, 45, 112, 0.16);
 }
 
 .profile-signin {
@@ -803,6 +830,195 @@ html.kb-open .join-hero {
 
 .auth-panel {
   margin-top: 0.5rem;
+}
+
+/* —— Account —— */
+.account-screen {
+  min-height: var(--app-height);
+  /* The create page's width, so the header keeps its full language buttons and
+     profile pill; the sections stay a narrower column for reading. */
+  --page-max: 720px;
+  --account-column: 560px;
+}
+
+.account-screen > section {
+  max-width: var(--account-column);
+  margin-inline: auto;
+}
+
+.account-hero {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin-top: 0.5rem;
+}
+
+.account-avatar {
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  width: 4.25rem;
+  height: 4.25rem;
+  border-radius: 50%;
+  background: linear-gradient(var(--accent-top), var(--accent));
+  color: var(--ink);
+  font-size: 1.9rem;
+  font-weight: 900;
+}
+
+.account-who {
+  min-width: 0;
+}
+
+.account-kicker {
+  margin: 0;
+  color: var(--sand);
+  font-size: 0.8rem;
+  font-weight: 800;
+}
+
+.account-who h1 {
+  margin: 0.1rem 0 0;
+  font-size: clamp(1.3rem, 5vw, 1.75rem);
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.account-email {
+  margin: 0.2rem 0 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+.account-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0.65rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.account-facts li {
+  padding: 0.3rem 0.7rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.account-card h2 {
+  margin: 0 0 0.3rem;
+  font-size: 1.15rem;
+}
+
+.account-card > p,
+.account-note {
+  margin: 0 0 0.9rem;
+  color: var(--muted);
+  font-size: 0.92rem;
+  line-height: 1.6;
+}
+
+.account-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.account-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  font-weight: 700;
+  font-size: 0.92rem;
+}
+
+.account-form input:not([type='checkbox']) {
+  width: 100%;
+  box-sizing: border-box;
+  border: 0;
+  border-radius: 12px;
+  padding: 0.8rem 0.95rem;
+  font: inherit;
+  font-size: 1.05rem;
+  font-weight: 600;
+  color: var(--ink);
+  background: #fff;
+  color-scheme: light;
+}
+
+.account-form .account-check {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.6rem;
+  cursor: pointer;
+}
+
+.account-check input {
+  flex-shrink: 0;
+  width: 1.3rem;
+  height: 1.3rem;
+  margin: 0;
+  accent-color: var(--red);
+}
+
+.account-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.6rem;
+  margin: 0.4rem 0 1rem;
+}
+
+.account-stats div {
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: center;
+  gap: 0.15rem;
+  padding: 0.8rem 0.4rem;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.account-stats dt {
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.account-stats dd {
+  margin: 0;
+  color: var(--accent);
+  font-size: 1.7rem;
+  font-weight: 900;
+  line-height: 1.1;
+}
+
+.account-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+.account-row .btn {
+  flex: 1 1 11rem;
+}
+
+.account-danger {
+  border-color: rgba(251, 113, 133, 0.45);
+  background: rgba(251, 113, 133, 0.07);
+}
+
+.btn-danger {
+  background: var(--red);
+  color: var(--ink);
+}
+
+.account-back {
+  display: inline-block;
+  margin-top: 1rem;
+  margin-inline-start: max(0px, (100% - var(--account-column)) / 2);
 }
 
 .auth-tabs {
@@ -940,6 +1156,11 @@ html.kb-open .join-hero {
   font-size: clamp(0.85rem, 2.8vw, 0.95rem);
   line-height: 1.55;
   padding-inline: 0.25rem;
+}
+
+.resume-game {
+  width: min(100%, 22rem);
+  margin: 0 auto 0.85rem;
 }
 
 .join-hero {
@@ -1295,6 +1516,8 @@ html.kb-open .join-hero {
   flex-direction: column;
   align-items: center;
   justify-content: center;
+  /* Taller than the screen, the top stays reachable instead of going above it. */
+  justify-content: safe center;
   gap: 1rem;
   padding: 1rem;
   padding-bottom: calc(1rem + var(--safe-bottom) + var(--nav-gap));
@@ -1481,6 +1704,8 @@ html.kb-open .join-hero {
 /* Leaderboard */
 .leaderboard {
   width: min(100%, 420px);
+  /* Centred under the results title, not at the start of its column. */
+  margin-inline: auto;
   background: white;
   color: var(--ink);
   border-radius: 28px;
@@ -1500,6 +1725,21 @@ html.kb-open .join-hero {
   display: flex;
   flex-direction: column;
   gap: 0.55rem;
+  position: relative;
+}
+
+/* During a game the board fits the screen and a whole class scrolls inside
+   it: first place stays on top and the host's next button stays in view. */
+.question-stage > .leaderboard {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.question-stage > .leaderboard .lb-list {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .lb-row {
@@ -1524,6 +1764,10 @@ html.kb-open .join-hero {
 
 .lb-row.rank-3 {
   background: #f8e8de;
+}
+
+.lb-row.me {
+  box-shadow: inset 0 0 0 3px var(--primary);
 }
 
 .lb-rank {
@@ -1874,6 +2118,39 @@ html.kb-open .join-hero {
 
   .copy-link-btn {
     max-width: none;
+  }
+}
+
+/* On a phone the named profile pill does not fit beside the brand and the
+   language buttons. The initial alone opens the same menu, which shows the
+   full name. */
+@media (max-width: 520px) {
+  .profile-trigger {
+    justify-content: center;
+    width: 2.45rem;
+    height: 2.45rem;
+    min-height: 0;
+    padding: 0;
+    border-radius: 50%;
+  }
+
+  .profile-trigger-text {
+    display: none;
+  }
+}
+
+@media (max-width: 520px) and (pointer: coarse) {
+  .profile-trigger {
+    width: var(--touch-min);
+    height: var(--touch-min);
+  }
+}
+
+/* Signed out on a narrow phone, the sign-in button leaves no room for the brand
+   name; the logo stays, and the home page's title names the site. */
+@media (max-width: 400px) {
+  .home-top:has(.profile-signin) .brand-name {
+    display: none;
   }
 }
 

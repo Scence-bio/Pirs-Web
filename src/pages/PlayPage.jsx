@@ -3,13 +3,14 @@ import { Navigate, useNavigate } from 'react-router-dom'
 import { useLocale } from '../i18n/LocaleContext'
 import { useGame } from '../context/GameContext'
 import { questionTimeLimit } from '../data/quizzes'
-import { localize, toEasternDigits } from '../utils/format'
+import { localize, textDir, toEasternDigits } from '../utils/format'
 import { playCorrect, playNow, playQuestionStart, playWrong, readyAudio, unlockAudio } from '../lib/sound'
 import AnswerGrid from '../components/AnswerGrid'
 import QuestionImage from '../components/QuestionImage'
 import GameLoading from '../components/GameLoading'
 import TimerRing from '../components/TimerRing'
 import Leaderboard from '../components/Leaderboard'
+import UserText from '../components/UserText'
 
 export default function PlayPage() {
   const { t, locale } = useLocale()
@@ -93,7 +94,9 @@ export default function PlayPage() {
   return (
     <div className="play-screen">
       <header className="game-bar">
-        <span>{me?.name}</span>
+        <span>
+          <UserText text={me?.name} />
+        </span>
         <span>
           {t.questionOf} {toEasternDigits(room.questionIndex + 1, locale)}
         </span>
@@ -111,11 +114,14 @@ export default function PlayPage() {
             onExpire={() => setTimeUp(true)}
           />
           <p className="pick-hint">{t.pickAnswer}</p>
-          <h2 className="question-text sm">{text}</h2>
+          <h2 className="question-text sm">
+            <UserText text={text} />
+          </h2>
           <QuestionImage image={q.image} />
           <AnswerGrid
             options={options}
             selected={null}
+            dir={textDir(text)}
             onSelect={(i) => {
               if (timeUp) return
               submitAnswer(i)
@@ -149,13 +155,14 @@ export default function PlayPage() {
             correct={q.correct}
             reveal
             disabled
+            dir={textDir(text)}
           />
         </div>
       )}
 
       {room.status === 'leaderboard' && (
         <div className="question-stage">
-          <Leaderboard players={room.players} title={t.leaderboard} />
+          <Leaderboard players={room.players} title={t.leaderboard} meId={session.playerId} />
         </div>
       )}
     </div>

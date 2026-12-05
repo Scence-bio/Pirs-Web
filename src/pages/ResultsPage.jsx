@@ -4,6 +4,7 @@ import { useGame } from '../context/GameContext'
 import { localize } from '../utils/format'
 import GameLoading from '../components/GameLoading'
 import Leaderboard from '../components/Leaderboard'
+import UserText from '../components/UserText'
 import LangSwitch from '../components/LangSwitch'
 
 export default function ResultsPage() {
@@ -21,9 +22,11 @@ export default function ResultsPage() {
         <LangSwitch />
       </header>
       <div className="results-main">
-        <p className="eyebrow">{localize(room.quiz.title, locale)}</p>
+        <p className="eyebrow">
+          <UserText text={localize(room.quiz.title, locale)} />
+        </p>
         <h1>{t.finalTitle}</h1>
-        <Leaderboard players={room.players} />
+        <Leaderboard players={room.players} meId={session.role === 'player' ? session.playerId : null} />
         <button
           type="button"
           className="btn btn-host"

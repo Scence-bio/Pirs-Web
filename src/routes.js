@@ -5,6 +5,7 @@
  */
 export const loadCreateQuizPage = () => import('./pages/CreateQuizPage')
 export const loadAuthPage = () => import('./pages/AuthPage')
+export const loadAccountPage = () => import('./pages/AccountPage')
 export const loadLobbyPage = () => import('./pages/LobbyPage')
 export const loadHostPage = () => import('./pages/HostPage')
 export const loadPlayPage = () => import('./pages/PlayPage')

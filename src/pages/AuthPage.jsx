@@ -5,6 +5,22 @@ import { useAuth } from '../context/AuthContext'
 import BrandMark from '../components/BrandMark'
 import LangSwitch from '../components/LangSwitch'
 
+/**
+ * Where to go after signing in, from ?next=. Only a page of this site: a value
+ * the URL parser reads as another host ("//x", "/\x", a tab between the
+ * slashes) would make the router load that host, so it opens the home page.
+ */
+function nextPath(asked) {
+  if (!asked) return '/'
+  try {
+    const url = new URL(asked, window.location.origin)
+    if (url.origin !== window.location.origin) return '/'
+    return `${url.pathname}${url.search}${url.hash}`
+  } catch {
+    return '/'
+  }
+}
+
 function GoogleIcon() {
   return (
     <svg className="google-icon" viewBox="0 0 24 24" aria-hidden="true" width="20" height="20">
@@ -33,7 +49,7 @@ export default function AuthPage() {
   const { user, loading, ensureAuth, signIn, signUp, signInWithGoogle, cloudEnabled } = useAuth()
   const navigate = useNavigate()
   const [params] = useSearchParams()
-  const next = params.get('next') || '/'
+  const next = nextPath(params.get('next'))
 
   const [mode, setMode] = useState('signup')
   const [email, setEmail] = useState('')

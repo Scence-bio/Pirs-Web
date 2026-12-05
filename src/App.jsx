@@ -6,6 +6,7 @@ import { GameProvider } from './context/GameContext'
 import PortfolioPromo from './components/PortfolioPromo'
 import HomePage from './pages/HomePage'
 import {
+  loadAccountPage,
   loadAuthPage,
   loadCreateQuizPage,
   loadHostPage,
@@ -16,6 +17,7 @@ import {
 
 const CreateQuizPage = lazy(loadCreateQuizPage)
 const AuthPage = lazy(loadAuthPage)
+const AccountPage = lazy(loadAccountPage)
 const LobbyPage = lazy(loadLobbyPage)
 const HostPage = lazy(loadHostPage)
 const PlayPage = lazy(loadPlayPage)
@@ -35,6 +37,7 @@ export default function App() {
               <Routes>
                 <Route path="/" element={<HomePage />} />
                 <Route path="/auth" element={<AuthPage />} />
+                <Route path="/account" element={<AccountPage />} />
                 <Route path="/create" element={<CreateQuizPage />} />
                 <Route path="/lobby" element={<LobbyPage />} />
                 <Route path="/host" element={<HostPage />} />

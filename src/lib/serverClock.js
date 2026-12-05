@@ -95,14 +95,16 @@ export function noteWrite() {
  * a long wait in the lobby would be stamped later and earn fewer points. A
  * small write on this device's clock document goes out instead, when a question
  * starts after such a wait or before the channel would close during it.
+ * It ends by itself at `until` (server time), when no answer can be sent any
+ * more: a question left open by a host who went away costs no writes.
  * Returns a function that stops it.
  */
-export function keepWritesOpen() {
+export function keepWritesOpen(until = Number.POSITIVE_INFINITY) {
   if (!hasFirebase) return () => {}
   let timer = 0
   let stopped = false
   const check = () => {
-    if (stopped) return
+    if (stopped || serverNow() >= until) return
     const quiet = Date.now() - lastWriteAt
     if (quiet >= WRITES_CLOSE_AFTER_MS) {
       noteWrite()

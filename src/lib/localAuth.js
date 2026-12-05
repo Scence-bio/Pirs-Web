@@ -92,3 +92,56 @@ export async function localSignIn({ email, password }) {
 export function localSignOut() {
   clearLocalSession()
 }
+
+/** The signed-in account's stored record, or null. */
+function sessionRecord() {
+  const session = getLocalSession()
+  if (!session?.email) return null
+  const users = loadUsers()
+  const user = users[session.email]
+  return user && user.id === session.id ? { users, user, session } : null
+}
+
+/** When the signed-in account was made, for the account page. */
+export function localAccountCreatedAt() {
+  return sessionRecord()?.user.createdAt ?? null
+}
+
+export function localUpdateName(displayName) {
+  const found = sessionRecord()
+  if (!found) return { ok: false, error: 'failed' }
+  const { users, user, session } = found
+  user.displayName = displayName
+  saveUsers(users)
+  localStorage.setItem(SESSION_KEY, JSON.stringify({ ...session, displayName }))
+  return { ok: true }
+}
+
+export async function localChangePassword(current, next) {
+  const checked = await localCheckPassword(current)
+  if (!checked.ok) return checked
+  const { users, user } = sessionRecord()
+  user.salt = crypto.randomUUID()
+  user.passHash = await hashPassword(next, user.salt)
+  saveUsers(users)
+  return { ok: true }
+}
+
+export async function localCheckPassword(password) {
+  const found = sessionRecord()
+  if (!found) return { ok: false, error: 'failed' }
+  const { user } = found
+  const same = (await hashPassword(String(password ?? ''), user.salt)) === user.passHash
+  return same ? { ok: true } : { ok: false, error: 'wrong_password' }
+}
+
+/** Removes the signed-in account; its quizzes are deleted before this. */
+export function localDeleteAccount() {
+  const found = sessionRecord()
+  if (found) {
+    delete found.users[found.user.email]
+    saveUsers(found.users)
+  }
+  clearLocalSession()
+  return { ok: true }
+}

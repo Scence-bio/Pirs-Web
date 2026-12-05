@@ -7,7 +7,7 @@ import { ANSWER_SHAPES, clampQuestionTime } from '../data/quizzes'
 import { buildQuizFromForm } from '../data/customQuizzes'
 import { saveUserQuiz } from '../lib/quizStore'
 import { prepareImage } from '../lib/questionImages'
-import { toEasternDigits } from '../utils/format'
+import { textDir, toEasternDigits } from '../utils/format'
 import BrandMark from '../components/BrandMark'
 import LangSwitch from '../components/LangSwitch'
 import MakerIcon from '../components/MakerIcon'
@@ -267,6 +267,7 @@ export default function CreateQuizPage() {
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder={t.quizTitlePlaceholder}
+              dir={textDir(title)}
               maxLength={80}
             />
           </label>
@@ -276,6 +277,7 @@ export default function CreateQuizPage() {
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder={t.quizDescPlaceholder}
+              dir={textDir(description)}
               maxLength={140}
             />
           </label>
@@ -354,6 +356,7 @@ export default function CreateQuizPage() {
                 value={q.text}
                 onChange={(e) => updateQuestion(qi, { text: e.target.value })}
                 placeholder={t.questionTextPlaceholder}
+                dir={textDir(q.text)}
                 rows={2}
               />
             </label>
@@ -404,6 +407,7 @@ export default function CreateQuizPage() {
                     value={q.options[oi]}
                     onChange={(e) => updateOption(qi, oi, e.target.value)}
                     placeholder={`${t.option} ${toEasternDigits(oi + 1, locale)}`}
+                    dir={textDir(q.options[oi]) ?? textDir(q.text)}
                     maxLength={100}
                   />
                 </div>

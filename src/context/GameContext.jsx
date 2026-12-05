@@ -208,10 +208,14 @@ export function GameProvider({ children }) {
   // While a player may still answer, the answer must not wait for the write channel to reopen.
   const awaitingAnswer = role === 'player' && room?.status === 'question' && !myAnswer
   const questionKey = room ? `${room.pin}:${room.questionIndex}` : ''
+  const answersClose =
+    awaitingAnswer && room.questionStartedAt
+      ? room.questionStartedAt + questionTimeLimit(room.quiz, room.questionIndex) * 1000
+      : undefined
   useEffect(() => {
     if (!awaitingAnswer) return undefined
-    return keepWritesOpen()
-  }, [awaitingAnswer, questionKey])
+    return keepWritesOpen(answersClose)
+  }, [awaitingAnswer, questionKey, answersClose])
 
   const answerCount = useMemo(() => {
     if (!room) return 0
