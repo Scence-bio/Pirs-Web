@@ -30,7 +30,7 @@ function mapFirebaseUser(u) {
 /** Pages that need the account at once: signing in, the account page, making a quiz, and every screen of a game this tab hosts. */
 function needsAccountNow() {
   const { pathname, search } = window.location
-  if (/\/(auth|account|create)\/?$/.test(pathname)) return true
+  if (/\/(auth|account)\/?$/.test(pathname) || /\/create(\/|$)/.test(pathname)) return true
   if (new URLSearchParams(search).get('host') === '1') return true
   if (/\/(lobby|host|play|results)\/?$/.test(pathname)) return loadSession()?.role === 'host'
   return false

@@ -42,14 +42,17 @@ function clampTime(sec, fallback = 20) {
 
 /** Build a quiz object from the create form (single language → all locales). */
 export function buildQuizFromForm({
+  id,
   title,
   description,
   timeLimit,
   questions,
   soundEnabled = true,
   codeOnly = false,
+  shared = false,
+  createdAt,
 }) {
-  const id = `custom-${Date.now().toString(36)}`
+  const quizId = id || `custom-${Date.now().toString(36)}`
   const t = title.trim()
   const d = (description || '').trim()
   const defaultTime = clampTime(timeLimit, 20)
@@ -66,8 +69,10 @@ export function buildQuizFromForm({
     }
   })
   return {
-    id,
+    id: quizId,
     custom: true,
+    ...(createdAt ? { createdAt } : {}),
+    shared: shared === true,
     title: { ckb: t, ar: t, en: t },
     description: {
       ckb: d || t,

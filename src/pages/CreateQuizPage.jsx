@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, Navigate, useNavigate } from 'react-router-dom'
+import { Link, Navigate, useNavigate, useParams } from 'react-router-dom'
 import { useLocale } from '../i18n/LocaleContext'
 import { useAuth } from '../context/AuthContext'
 import { useGame } from '../context/GameContext'
 import { ANSWER_SHAPES, clampQuestionTime } from '../data/quizzes'
 import { buildQuizFromForm } from '../data/customQuizzes'
-import { saveUserQuiz } from '../lib/quizStore'
-import { prepareImage } from '../lib/questionImages'
-import { textDir, toEasternDigits } from '../utils/format'
+import { findQuiz, saveUserQuiz } from '../lib/quizStore'
+import { prepareImage, useQuestionImage } from '../lib/questionImages'
+import { localize, textDir, toEasternDigits } from '../utils/format'
 import BrandMark from '../components/BrandMark'
 import LangSwitch from '../components/LangSwitch'
 import MakerIcon from '../components/MakerIcon'
@@ -37,9 +37,25 @@ function without(map, key) {
 
 const imageFileIn = (list) => Array.from(list || []).find((file) => file.type.startsWith('image/'))
 
+function fieldText(field, locale) {
+  const value = localize(field, locale)
+  return typeof value === 'string' ? value : ''
+}
+
+function fieldOptions(field, locale) {
+  const value = localize(field, locale)
+  const list = Array.isArray(value) ? value.map((item) => String(item ?? '')) : []
+  while (list.length < 4) list.push('')
+  return list.slice(0, 4)
+}
+
 function ImageField({ t, image, working, failed, onFile, onRemove }) {
   const inputRef = useRef(null)
   const choose = () => inputRef.current?.click()
+  const loaded = useQuestionImage(image)
+  const preview = loaded.src
+  const pending = working || Boolean(image && loaded.state === 'loading')
+  const broken = failed || loaded.state === 'failed'
 
   return (
     <div className="qe-image">
@@ -56,25 +72,25 @@ function ImageField({ t, image, working, failed, onFile, onRemove }) {
           if (file) onFile(file)
         }}
       />
-      {image ? (
+      {preview ? (
         <>
-          <img className="qe-image-preview" src={image} alt="" />
+          <img className="qe-image-preview" src={preview} alt="" />
           <div className="qe-image-actions">
-            <button type="button" className="linkish" onClick={choose} disabled={working}>
-              {working ? t.imageWorking : t.imageChange}
+            <button type="button" className="linkish" onClick={choose} disabled={pending}>
+              {pending ? t.imageWorking : t.imageChange}
             </button>
-            <button type="button" className="linkish danger" onClick={onRemove} disabled={working}>
+            <button type="button" className="linkish danger" onClick={onRemove} disabled={pending}>
               {t.imageRemove}
             </button>
           </div>
         </>
       ) : (
-        <button type="button" className="qe-image-add" onClick={choose} disabled={working}>
+        <button type="button" className="qe-image-add" onClick={choose} disabled={pending}>
           <span aria-hidden="true">+</span>
-          {working ? t.imageWorking : t.imageAdd}
+          {pending ? t.imageWorking : t.imageAdd}
         </button>
       )}
-      {failed && (
+      {broken && !working && (
         <p className="qe-image-error" role="alert">
           {t.imageError}
         </p>
@@ -84,10 +100,14 @@ function ImageField({ t, image, working, failed, onFile, onRemove }) {
 }
 
 export default function CreateQuizPage() {
+  const { quizId } = useParams()
+  const editing = Boolean(quizId)
   const { t, locale } = useLocale()
   const { user, loading, ensureAuth } = useAuth()
   const { hostGame, prepareGame } = useGame()
   const navigate = useNavigate()
+  const kept = useRef({ shared: false, createdAt: null })
+  const loadedFor = useRef(null)
 
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
@@ -97,6 +117,7 @@ export default function CreateQuizPage() {
   const [questions, setQuestions] = useState(() => [emptyQuestion(), emptyQuestion()])
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [draft, setDraft] = useState(quizId ? 'loading' : 'ready')
   // Pictures being prepared or refused, by question uid: 'working' or 'failed'.
   const [imageState, setImageState] = useState({})
   const preparing = Object.values(imageState).includes('working')
@@ -108,6 +129,59 @@ export default function CreateQuizPage() {
       if (account) prepareGame()
     })
   }, [ensureAuth, prepareGame])
+
+  useEffect(() => {
+    if (!quizId) {
+      loadedFor.current = null
+      setDraft('ready')
+      return undefined
+    }
+    if (!user) return undefined
+    const key = `${user.id}:${quizId}`
+    if (loadedFor.current === key) return undefined
+    let live = true
+    setDraft('loading')
+    findQuiz(quizId, user)
+      .then((quiz) => {
+        if (!live) return
+        const mine = Boolean(quiz?.custom && (!quiz.ownerId || quiz.ownerId === user.id))
+        if (!mine) {
+          setDraft('missing')
+          return
+        }
+        const lang = locale
+        const titleText = fieldText(quiz.title, lang)
+        const descText = fieldText(quiz.description, lang)
+        const times = (quiz.questions || []).map((q) =>
+          clampQuestionTime(q.timeLimit ?? quiz.timeLimit),
+        )
+        const sameTime = times.length > 0 && times.every((n) => n === times[0])
+        const base = sameTime ? times[0] : clampQuestionTime(quiz.timeLimit)
+        kept.current = { shared: quiz.shared === true, createdAt: quiz.createdAt || null }
+        setTitle(titleText)
+        setDescription(descText && descText !== titleText ? descText : '')
+        setDefaultTime(base)
+        setSoundEnabled(quiz.soundEnabled !== false)
+        setCodeOnly(quiz.codeOnly === true)
+        const next = (quiz.questions || []).map((q) => ({
+          uid: ++lastUid,
+          text: fieldText(q.text, lang),
+          options: fieldOptions(q.options, lang),
+          correct: Math.min(3, Math.max(0, Number(q.correct) || 0)),
+          timeLimit: sameTime ? null : clampQuestionTime(q.timeLimit ?? quiz.timeLimit),
+          image: q.image || null,
+        }))
+        setQuestions(next.length ? next : [emptyQuestion()])
+        loadedFor.current = key
+        setDraft('ready')
+      })
+      .catch(() => {
+        if (live) setDraft('missing')
+      })
+    return () => {
+      live = false
+    }
+  }, [quizId, user, locale])
 
   useEffect(() => {
     // A file let go beside a question, or one that is not a picture, would open in the tab and wipe the form.

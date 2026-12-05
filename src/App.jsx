@@ -38,7 +38,7 @@ export default function App() {
                 <Route path="/" element={<HomePage />} />
                 <Route path="/auth" element={<AuthPage />} />
                 <Route path="/account" element={<AccountPage />} />
-                <Route path="/create" element={<CreateQuizPage />} />
+                <Route path="/create/:quizId?" element={<CreateQuizPage />} />
                 <Route path="/lobby" element={<LobbyPage />} />
                 <Route path="/host" element={<HostPage />} />
                 <Route path="/play" element={<PlayPage />} />
