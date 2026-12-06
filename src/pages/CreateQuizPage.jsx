@@ -15,6 +15,12 @@ import ProfileMenu from '../components/ProfileMenu'
 
 let lastUid = 0
 
+// A room takes at most 200 questions (firestore.rules), so an upload stops there.
+const MAX_QUESTIONS = 200
+const DOCX_ACCEPT = '.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+// How many question numbers a note of the upload lists before it trails off.
+const NOTE_NUMBERS = 12
+
 function emptyQuestion() {
   return {
     // Stays with the question when one above it is removed, so a picture still
@@ -36,6 +42,7 @@ function without(map, key) {
 }
 
 const imageFileIn = (list) => Array.from(list || []).find((file) => file.type.startsWith('image/'))
+const docxFileIn = (list) => Array.from(list || []).find((file) => /\.docx$/i.test(file.name))
 
 function fieldText(field, locale) {
   const value = localize(field, locale)
@@ -99,6 +106,84 @@ function ImageField({ t, image, working, failed, onFile, onRemove }) {
   )
 }
 
+/** Fills the quiz from a Word file; a file can also be dropped on this card. */
+function DocxImport({ t, locale, report, onFile, onUndo }) {
+  const inputRef = useRef(null)
+  const working = report?.state === 'working'
+  const numbers = (list) => {
+    const shown = list.slice(0, NOTE_NUMBERS).map((n) => toEasternDigits(n, locale))
+    return `${shown.join(locale === 'en' ? ', ' : '، ')}${list.length > NOTE_NUMBERS ? '…' : ''}`
+  }
+
+  return (
+    <section
+      className="create-card docx-import"
+      onDragOver={(e) => {
+        if (e.dataTransfer?.types?.includes('Files')) e.preventDefault()
+      }}
+      onDrop={(e) => {
+        const file = docxFileIn(e.dataTransfer?.files)
+        if (!file) return
+        e.preventDefault()
+        if (!working) onFile(file)
+      }}
+    >
+      <div className="docx-import-head">
+        <div>
+          <h2>{t.docxImportTitle}</h2>
+          <p className="correct-hint">{t.docxImportHint}</p>
+        </div>
+        <button
+          type="button"
+          className="docx-import-button"
+          onClick={() => inputRef.current?.click()}
+          disabled={working}
+        >
+          {working ? t.docxImportWorking : t.docxImportButton}
+        </button>
+      </div>
+      <input
+        ref={inputRef}
+        type="file"
+        accept={DOCX_ACCEPT}
+        hidden
+        onChange={(e) => {
+          const file = e.target.files?.[0]
+          // Cleared, so choosing the same file again still counts as a change.
+          e.target.value = ''
+          if (file) onFile(file)
+        }}
+      />
+      {report?.state === 'failed' && (
+        <p className="form-error" role="alert">
+          {t[report.key]}
+        </p>
+      )}
+      {report?.state === 'done' && (
+        <div className="docx-import-report" role="status">
+          <p className="docx-import-added">
+            {t.docxImportAdded} {toEasternDigits(report.count, locale)}
+          </p>
+          {report.notes.length > 0 && (
+            <ul className="docx-import-notes">
+              {report.notes.map((note) => (
+                <li key={note.key}>
+                  {t[note.key]}
+                  {note.list ? ` ${numbers(note.list)}` : ''}
+                  {note.count ? ` ${toEasternDigits(note.count, locale)}` : ''}
+                </li>
+              ))}
+            </ul>
+          )}
+          <button type="button" className="linkish danger" onClick={onUndo}>
+            {t.docxImportUndo}
+          </button>
+        </div>
+      )}
+    </section>
+  )
+}
+
 export default function CreateQuizPage() {
   const { quizId } = useParams()
   const editing = Boolean(quizId)
@@ -122,6 +207,10 @@ export default function CreateQuizPage() {
   // Pictures being prepared or refused, by question uid: 'working' or 'failed'.
   const [imageState, setImageState] = useState({})
   const preparing = Object.values(imageState).includes('working')
+  // The last Word upload: working, failed with a message key, or done with what it added.
+  const [docxImport, setDocxImport] = useState(null)
+  // Counts uploads and undos, so a stale upload stops adding pictures.
+  const importRun = useRef(0)
 
   // The account decides whether this page may stay; with it, the clock is
   // measured while the quiz is written, so hosting it starts at once.
@@ -145,6 +234,8 @@ export default function CreateQuizPage() {
         setQuestions([emptyQuestion(), emptyQuestion()])
         setError('')
         setImageState({})
+        setDocxImport(null)
+        importRun.current += 1
         setDraft('ready')
       }
       return undefined
@@ -154,6 +245,8 @@ export default function CreateQuizPage() {
     const key = `${user.id}:${quizId}`
     if (loadedFor.current === key) return undefined
     let live = true
+    setDocxImport(null)
+    importRun.current += 1
     setDraft('loading')
     findQuiz(quizId, user)
       .then((quiz) => {
@@ -239,10 +332,112 @@ export default function CreateQuizPage() {
       const image = await prepareImage(file)
       setQuestions((prev) => prev.map((q) => (q.uid === uid ? { ...q, image } : q)))
       setImageState((prev) => without(prev, uid))
+      return true
     } catch (err) {
       console.warn('[image]', err.message)
       setImageState((prev) => ({ ...prev, [uid]: 'failed' }))
+      return false
     }
+  }
+
+  /**
+   * Adds a Word file's questions after the ones already written; untouched
+   * empty questions make way. The title and description fill in only when
+   * empty. Pictures are prepared one at a time once the text is in.
+   */
+  async function importDocx(file) {
+    if (docxImport?.state === 'working') return
+    const run = ++importRun.current
+    setDocxImport({ state: 'working' })
+    let found
+    try {
+      const { readQuizDocx } = await import('../lib/quizDocxImport.js')
+      found = await readQuizDocx(file)
+    } catch (err) {
+      if (importRun.current !== run) return
+      const known = {
+        docx_too_big: 'docxImportTooBig',
+        docx_old_format: 'docxImportOldFormat',
+        docx_no_questions: 'docxImportNone',
+      }
+      if (!known[err?.message]) console.warn('[docx import]', err)
+      setDocxImport({ state: 'failed', key: known[err?.message] || 'docxImportFailed' })
+      return
+    }
+    if (importRun.current !== run) return
+
+    const blank = (q) => !q.text.trim() && q.options.every((o) => !o.trim()) && !q.image && !imageState[q.uid]
+    const kept = questions.filter((q) => !blank(q))
+    const taken = found.questions.slice(0, Math.max(0, MAX_QUESTIONS - kept.length))
+    const added = taken.map((q) => ({
+      uid: ++lastUid,
+      text: q.text,
+      options: q.options,
+      correct: q.correct,
+      timeLimit: null,
+      image: null,
+    }))
+    if (added.length) setQuestions((prev) => [...prev.filter((q) => !blank(q)), ...added])
+    const newTitle = !title.trim() && found.title ? found.title : ''
+    const newDescription = !description.trim() && found.description ? found.description : ''
+    if (newTitle) setTitle(newTitle)
+    if (newDescription) setDescription(newDescription)
+    setError('')
+
+    // Notes name questions by their place on this page.
+    const at = (index) => kept.length + index + 1
+    const where = (test) => taken.flatMap((q, index) => (test(q) ? [at(index)] : []))
+    const notes = []
+    const note = (key, list) => {
+      if (!list || list.length) notes.push({ key, list })
+    }
+    if (taken.length < found.questions.length) note('docxImportLimit')
+    if (found.copy === 'questions') note('docxImportQuestionsCopy')
+    else note('docxImportNoAnswer', where((q) => !q.answerFound))
+    note('docxImportNoText', where((q) => !q.text.trim()))
+    note('docxImportFewOptions', where((q) => q.fewOptions))
+    note('docxImportManyOptions', where((q) => q.manyOptions))
+    note('docxImportShortened', where((q) => q.shortened))
+    note('docxImportOptionPictures', where((q) => q.optionPictures))
+    if (found.skipped) notes.push({ key: 'docxImportSkipped', count: found.skipped })
+    setDocxImport({
+      state: 'done',
+      run,
+      count: added.length,
+      uids: added.map((q) => q.uid),
+      title: newTitle,
+      description: newDescription,
+      notes,
+    })
+
+    const broken = where((q) => q.pictureMissing)
+    for (const [index, q] of taken.entries()) {
+      if (!q.picture) continue
+      if (importRun.current !== run) return
+      if (!(await attachImage(added[index].uid, q.picture))) broken.push(at(index))
+    }
+    if (broken.length && importRun.current === run) {
+      broken.sort((a, b) => a - b)
+      setDocxImport((prev) =>
+        prev?.run === run ? { ...prev, notes: [...prev.notes, { key: 'docxImportPictures', list: broken }] } : prev,
+      )
+    }
+  }
+
+  /** Takes the last upload's questions out again, and the title and description it filled in if still unchanged. */
+  function undoImport() {
+    const report = docxImport
+    if (report?.state !== 'done') return
+    importRun.current += 1
+    const ids = new Set(report.uids)
+    setQuestions((prev) => {
+      const rest = prev.filter((q) => !ids.has(q.uid))
+      return rest.length ? rest : [emptyQuestion(), emptyQuestion()]
+    })
+    setImageState((prev) => Object.fromEntries(Object.entries(prev).filter(([uid]) => !ids.has(Number(uid)))))
+    if (report.title) setTitle((value) => (value === report.title ? '' : value))
+    if (report.description) setDescription((value) => (value === report.description ? '' : value))
+    setDocxImport(null)
   }
 
   function removeImage(uid) {
@@ -357,6 +552,8 @@ export default function CreateQuizPage() {
 
       {draft === 'ready' && (
       <form className="create-form" onSubmit={onSaveAndHost}>
+        <DocxImport t={t} locale={locale} report={docxImport} onFile={importDocx} onUndo={undoImport} />
+
         <section className="create-card">
           <label>
             {t.quizTitle}

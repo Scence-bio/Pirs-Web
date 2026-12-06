@@ -25,7 +25,11 @@ jobs:
     permissions:
       contents: write
     steps:
+      # The write token stays out of .git/config, so npm install scripts and the
+      # build cannot push with it; only the publish step receives it.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -65,4 +69,6 @@ jobs:
           git config --global user.name "github-actions[bot]"
           git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git remote set-url origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
-          npx --yes gh-pages@6.3.0 -d dist -m "Deploy Pirs ${GITHUB_SHA::7}"
+          # gh-pages and its dependencies come from package-lock.json, so the
+          # step that holds the token runs only code with a checked hash.
+          ./node_modules/.bin/gh-pages -d dist -m "Deploy Pirs ${GITHUB_SHA::7}"
