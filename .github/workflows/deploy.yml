@@ -1,0 +1,65 @@
+name: Deploy
+
+# Every push to main builds the app and publishes dist/ to the gh-pages branch,
+# which GitHub Pages serves (Settings > Pages > Source: gh-pages branch).
+# `npm run deploy:pages` on a computer publishes to the same branch.
+# Runs wait for each other instead of cancelling, so a new push never cuts off
+# a deploy halfway; the newest commit still goes out last.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+
+      - run: npm ci
+
+      - name: Build
+        env:
+          GITHUB_PAGES: '1'
+          VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
+          VITE_FIREBASE_PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+          VITE_FIREBASE_STORAGE_BUCKET: ${{ secrets.VITE_FIREBASE_STORAGE_BUCKET }}
+          VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.VITE_FIREBASE_MESSAGING_SENDER_ID }}
+          VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
+        run: |
+          # Without the Firebase settings the app builds in its local mode, where
+          # accounts, quizzes and rooms never leave one browser, so a missing
+          # setting stops the deploy here.
+          for name in VITE_FIREBASE_API_KEY VITE_FIREBASE_AUTH_DOMAIN VITE_FIREBASE_PROJECT_ID \
+            VITE_FIREBASE_STORAGE_BUCKET VITE_FIREBASE_MESSAGING_SENDER_ID VITE_FIREBASE_APP_ID; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Repository secret $name is missing (Settings > Secrets and variables > Actions)."
+              exit 1
+            fi
+          done
+          npm run build
+
+      - name: Publish to gh-pages
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git remote set-url origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          npx --yes gh-pages@6.3.0 -d dist -m "Deploy Pirs ${GITHUB_SHA::7}" \
+            -u "github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>"

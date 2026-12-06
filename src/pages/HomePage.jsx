@@ -25,6 +25,8 @@ export default function HomePage() {
   const [joining, setJoining] = useState(false)
   const [hosting, setHosting] = useState(false)
   const [hostError, setHostError] = useState('')
+  const [exportingQuiz, setExportingQuiz] = useState('')
+  const [exportError, setExportError] = useState('')
   const [myQuizzes, setMyQuizzes] = useState([])
   const [sharedQuizzes, setSharedQuizzes] = useState([])
   const [loadingQuizzes, setLoadingQuizzes] = useState(false)
@@ -176,6 +178,24 @@ export default function HomePage() {
     }
   }
 
+  async function onExportQuiz(e, quiz, includeAnswers) {
+    e.preventDefault()
+    e.stopPropagation()
+    if (exportingQuiz) return
+    const exportKey = `${quiz.id}:${includeAnswers ? 'answers' : 'questions'}`
+    setExportingQuiz(exportKey)
+    setExportError('')
+    try {
+      const { downloadQuizDocx } = await import('../lib/quizDocx.js')
+      await downloadQuizDocx(quiz, locale, includeAnswers)
+    } catch (err) {
+      console.warn('[docx export]', err)
+      setExportError(t.exportDocxFailed)
+    } finally {
+      setExportingQuiz('')
+    }
+  }
+
   async function onDelete(e, id) {
     e.stopPropagation()
     if (!user) return
@@ -259,6 +279,22 @@ export default function HomePage() {
         </button>
         {deletable && (
           <div className="quiz-card-actions">
+            <button
+              type="button"
+              className="quiz-export"
+              disabled={Boolean(exportingQuiz)}
+              onClick={(e) => onExportQuiz(e, quiz, false)}
+            >
+              {exportingQuiz === `${quiz.id}:questions` ? t.exportingDocx : t.downloadDocx}
+            </button>
+            <button
+              type="button"
+              className="quiz-export quiz-export-answers"
+              disabled={Boolean(exportingQuiz)}
+              onClick={(e) => onExportQuiz(e, quiz, true)}
+            >
+              {exportingQuiz === `${quiz.id}:answers` ? t.exportingDocx : t.downloadDocxAnswers}
+            </button>
             <button
               type="button"
               className="quiz-edit"
@@ -418,6 +454,7 @@ export default function HomePage() {
           ) : (
             <p className="muted">{t.noMyQuizzes}</p>
           )}
+          {exportError && <p className="form-error" role="alert">{exportError}</p>}
 
           <h3 className="quiz-section-title">{t.readyQuizzes}</h3>
           <div className="quiz-grid">

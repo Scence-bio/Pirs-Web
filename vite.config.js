@@ -79,6 +79,7 @@ export default defineConfig({
           '**/HostPage-*.js',
           '**/PlayPage-*.js',
           '**/ResultsPage-*.js',
+          '**/quizDocx-*.js',
         ],
         navigateFallback: `${base}index.html`,
         navigateFallbackDenylist: [/^\/api/],

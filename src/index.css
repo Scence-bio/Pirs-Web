@@ -274,6 +274,38 @@ a {
   gap: 0.35rem 1rem;
 }
 
+.quiz-export {
+  border: 1px solid rgba(255, 255, 255, 0.42);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+  cursor: pointer;
+  font-size: 0.8rem;
+  font-weight: 700;
+  padding: 0.34rem 0.68rem;
+  transition: background 0.15s, border-color 0.15s, opacity 0.15s;
+}
+
+.quiz-export:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.23);
+  border-color: rgba(255, 255, 255, 0.78);
+}
+
+.quiz-export:disabled {
+  cursor: wait;
+  opacity: 0.58;
+}
+
+.quiz-export-answers {
+  border-color: rgba(255, 210, 126, 0.58);
+  background: rgba(255, 210, 126, 0.13);
+}
+
+.quiz-export-answers:hover:not(:disabled) {
+  border-color: rgba(255, 210, 126, 0.9);
+  background: rgba(255, 210, 126, 0.22);
+}
+
 .quiz-edit,
 .quiz-delete {
   border: 0;
