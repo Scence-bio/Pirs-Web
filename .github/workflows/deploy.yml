@@ -25,9 +25,9 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
           cache: npm
@@ -60,6 +60,9 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          # The commit author comes from git config: gh-pages' --user option
+          # cannot parse a name or address with brackets, such as the bot's.
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git remote set-url origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
-          npx --yes gh-pages@6.3.0 -d dist -m "Deploy Pirs ${GITHUB_SHA::7}" \
-            -u "github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>"
+          npx --yes gh-pages@6.3.0 -d dist -m "Deploy Pirs ${GITHUB_SHA::7}"
