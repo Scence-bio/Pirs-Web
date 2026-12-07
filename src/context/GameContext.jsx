@@ -4,13 +4,15 @@ import { prefetchQuizImages } from '../lib/questionImages'
 import { findQuiz } from '../lib/quizStore'
 import { rooms } from '../lib/roomStore'
 import { isClockSettled, keepWritesOpen, serverNow, syncServerClock } from '../lib/serverClock'
-import { loadSession, saveSession } from '../lib/session'
+import { loadSession, loadSharedSession, saveSession, SESSION_KEY } from '../lib/session'
 import { markSettled } from '../lib/settle'
 import { useAuth } from './AuthContext'
 
 const GameContext = createContext(null)
 
 const warn = (label) => (err) => console.warn(`[${label}]`, err?.message || err)
+
+const sameSeat = (a, b) => a.pin === b.pin && a.playerId === b.playerId && a.seatKey === b.seatKey
 
 export function GameProvider({ children }) {
   const { user } = useAuth()
@@ -20,6 +22,8 @@ export function GameProvider({ children }) {
   const savedRef = useRef(null)
   const roomRef = useRef(room)
   const scoringRef = useRef('')
+  // `${pin}:${questionIndex}` of an answer the server refused.
+  const [answerError, setAnswerError] = useState(null)
 
   useEffect(() => {
     sessionRef.current = session
@@ -56,6 +60,63 @@ export function GameProvider({ children }) {
       },
     )
   }, [pin, role, playerId, seatKey])
+
+  /**
+   * A phone opens a new tab for every join link or QR code, and the tabs share
+   * one seat. When another tab leaves and joins again (a new seat key, another
+   * name, another game), the answers of this tab would be refused. A player tab
+   * therefore follows the game last joined on this device. Returns the session
+   * it switched to, or null.
+   */
+  const followDevice = useCallback(() => {
+    const own = sessionRef.current
+    if (own?.role !== 'player') return null
+    const shared = loadSharedSession()
+    if (shared?.role !== 'player' || sameSeat(shared, own)) return null
+    sessionRef.current = shared
+    setSession(shared)
+    if (shared.pin !== own.pin) {
+      const next = rooms.peek(shared.pin) ?? null
+      roomRef.current = next
+      setRoom(next)
+    }
+    return shared
+  }, [])
+
+  // Another tab changed the device's game, or this tab returns from the background
+  // (a suspended tab hears no storage events).
+  useEffect(() => {
+    if (role !== 'player') return undefined
+    const onStorage = (e) => {
+      if (e.key === null || e.key === SESSION_KEY) followDevice()
+    }
+    const onShow = () => {
+      if (document.visibilityState === 'visible') followDevice()
+    }
+    window.addEventListener('storage', onStorage)
+    window.addEventListener('pageshow', onShow)
+    document.addEventListener('visibilitychange', onShow)
+    return () => {
+      window.removeEventListener('storage', onStorage)
+      window.removeEventListener('pageshow', onShow)
+      document.removeEventListener('visibilitychange', onShow)
+    }
+  }, [role, followDevice])
+
+  // A seat goes only from the lobby, when its player leaves. If that was another
+  // tab and this device joined nothing since, this tab is out of the game too;
+  // the device's shared copy stays for whichever tab holds it.
+  useEffect(() => {
+    if (role !== 'player' || !room || room.pin !== pin || room.status !== 'lobby') return
+    if (!room.playersConfirmed || room.players.some((p) => p.id === playerId)) return
+    if (followDevice()) return
+    // Still the device's own seat: the server has not sent it to this tab yet.
+    const shared = loadSharedSession()
+    if (shared && sessionRef.current && sameSeat(shared, sessionRef.current)) return
+    savedRef.current = null
+    setSession(null)
+    setRoom(null)
+  }, [role, pin, playerId, room, followDevice])
 
   // Phones adjust their clocks while asleep; re-measure when the page returns.
   useEffect(() => {
@@ -169,18 +230,38 @@ export function GameProvider({ children }) {
   const showLeaderboard = useCallback(() => asHost(rooms.showLeaderboard), [asHost])
   const nextQuestion = useCallback(() => asHost(rooms.nextQuestion), [asHost])
 
-  const submitAnswer = useCallback((choice) => {
-    const s = sessionRef.current
-    const r = roomRef.current
-    if (s?.role !== 'player' || !r || r.pin !== s.pin || r.status !== 'question') return
-    const qi = r.questionIndex
-    if (r.answers?.[qi]?.[s.playerId]) return
-    const limitMs = questionTimeLimit(r.quiz, qi) * 1000
-    if (!r.questionStartedAt) return
-    // Before the clock is measured, the server judges whether the answer came in time.
-    if (isClockSettled() && serverNow() - r.questionStartedAt >= limitMs) return
-    rooms.submitAnswer(s.pin, s, qi, choice).catch(warn('answer'))
-  }, [])
+  const submitAnswer = useCallback(
+    (choice) => {
+      // Another tab may have taken the seat again since this one joined.
+      followDevice()
+      const s = sessionRef.current
+      const r = roomRef.current
+      if (s?.role !== 'player' || !r || r.pin !== s.pin || r.status !== 'question') return
+      const qi = r.questionIndex
+      if (r.answers?.[qi]?.[s.playerId]) return
+      const limitMs = questionTimeLimit(r.quiz, qi) * 1000
+      if (!r.questionStartedAt) return
+      // Before the clock is measured, the server judges whether the answer came in time.
+      if (isClockSettled() && serverNow() - r.questionStartedAt >= limitMs) return
+      const tag = `${s.pin}:${qi}`
+      setAnswerError(null)
+      // A refused answer comes back to the player instead of vanishing: the
+      // question would otherwise just show again, with nothing said.
+      const refused = (err) => {
+        warn('answer')(err)
+        setAnswerError(tag)
+      }
+      rooms.submitAnswer(s.pin, s, qi, choice).catch((err) => {
+        const moved = err?.code === 'permission-denied' ? followDevice() : null
+        if (moved && moved.pin === s.pin && moved.playerId === s.playerId) {
+          rooms.submitAnswer(moved.pin, moved, qi, choice).catch(refused)
+        } else {
+          refused(err)
+        }
+      })
+    },
+    [followDevice],
+  )
 
   const leaveGame = useCallback(() => {
     const s = sessionRef.current
@@ -228,6 +309,7 @@ export function GameProvider({ children }) {
       room,
       me,
       myAnswer,
+      answerError,
       answerCount,
       hostGame,
       joinGame,
@@ -246,6 +328,7 @@ export function GameProvider({ children }) {
       room,
       me,
       myAnswer,
+      answerError,
       answerCount,
       hostGame,
       joinGame,

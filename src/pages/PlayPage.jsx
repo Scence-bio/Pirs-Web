@@ -14,7 +14,7 @@ import UserText from '../components/UserText'
 
 export default function PlayPage() {
   const { t, locale } = useLocale()
-  const { session, room, me, myAnswer, submitAnswer } = useGame()
+  const { session, room, me, myAnswer, answerError, submitAnswer } = useGame()
   const navigate = useNavigate()
   const [feedback, setFeedback] = useState(null)
   const [timeUp, setTimeUp] = useState(false)
@@ -90,6 +90,8 @@ export default function PlayPage() {
   const qTime = questionTimeLimit(room.quiz, q)
   const soundOn = room.soundEnabled !== false
   const canAnswer = room.status === 'question' && !myAnswer && !timeUp
+  // The server refused the last answer to this question: it may be given again.
+  const refused = answerError === `${room.pin}:${room.questionIndex}`
 
   return (
     <div className="play-screen">
@@ -113,7 +115,13 @@ export default function PlayPage() {
             sound={soundOn}
             onExpire={() => setTimeUp(true)}
           />
-          <p className="pick-hint">{t.pickAnswer}</p>
+          {refused ? (
+            <p className="form-error" role="alert">
+              {t.answerFailed}
+            </p>
+          ) : (
+            <p className="pick-hint">{t.pickAnswer}</p>
+          )}
           <h2 className="question-text sm">
             <UserText text={text} />
           </h2>

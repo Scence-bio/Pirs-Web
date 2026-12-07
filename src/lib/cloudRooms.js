@@ -153,7 +153,7 @@ function parseRoom(data) {
   }
 }
 
-function buildView(room, { players = [], answers = {}, key = null, pending = false }) {
+function buildView(room, { players = [], answers = {}, key = null, pending = false, playersConfirmed = false }) {
   const startedAt = room.questionStartedAt
   const round = {}
   for (const [playerId, a] of Object.entries(answers)) {
@@ -171,6 +171,9 @@ function buildView(room, { players = [], answers = {}, key = null, pending = fal
     answers: { [room.questionIndex]: round },
     // A change of the host's own that the server has not confirmed yet.
     pending,
+    // The seats come from the server, not from this device's cache: a seat
+    // missing from them is gone.
+    playersConfirmed,
   }
 }
 
@@ -196,7 +199,14 @@ function loadKey(pin) {
 
 function subscribe(pin, session, { onView, onMissing }) {
   const isHost = session.role === 'host'
-  const state = { room: null, players: [], answers: {}, key: keys.get(pin) || null, pending: false }
+  const state = {
+    room: null,
+    players: [],
+    playersConfirmed: false,
+    answers: {},
+    key: keys.get(pin) || null,
+    pending: false,
+  }
   const stops = []
   let stopAnswers = null
   let answersFor = null
@@ -304,9 +314,12 @@ function subscribe(pin, session, { onView, onMissing }) {
         stops.push(
           f.onSnapshot(
             refs.players(f, db, pin),
+            // Also told when the seats are first confirmed by the server.
+            { includeMetadataChanges: true },
             (snap) => {
               // Final standings stay put while the host clears the room afterwards.
               if (state.room?.status === 'finished' && state.players.length) return
+              state.playersConfirmed = !snap.metadata.fromCache
               state.players = snap.docs
                 .filter((d) => typeof d.get('name') === 'string')
                 .map((d) => {

@@ -7,7 +7,8 @@ import { hasFirebase } from './firebase'
  * last game up again.
  */
 
-const KEY = 'pirs-session'
+export const SESSION_KEY = 'pirs-session'
+const KEY = SESSION_KEY
 
 function parse(raw) {
   try {
@@ -46,6 +47,11 @@ export function loadSession() {
   const own = read(sessionStorage)
   // "null" marks a tab that left its game: it must not take another tab's game on reload.
   if (own !== null) return parse(own)
+  return parse(read(localStorage))
+}
+
+/** The game last joined or hosted on this device, by any of its tabs. */
+export function loadSharedSession() {
   return parse(read(localStorage))
 }
 

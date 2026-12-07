@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useId, useState } from 'react'
 import { useLocation } from 'react-router-dom'
-import { useGame } from '../context/GameContext'
 import { useLocale } from '../i18n/LocaleContext'
 
 const PORTFOLIO_URL = 'https://mahmodfaqe.github.io/'
@@ -27,22 +26,19 @@ function markSeen() {
 
 /**
  * Introduces the maker of Pirs once per device, with a link to his portfolio.
- * It waits for a calm screen (home, a player's lobby, the results) and never
- * covers a running question; the stylesheet hides it while a phone keyboard is open.
+ * It waits for a calm screen (home, the results). A player's lobby is not one:
+ * the game may start any second, and the link opens another tab. The stylesheet
+ * hides it while a phone keyboard is open.
  */
 export default function PortfolioPromo() {
   const { t } = useLocale()
-  const { session } = useGame()
   const { pathname, search } = useLocation()
   const [due, setDue] = useState(false)
   const [done, setDone] = useState(alreadySeen)
   const titleId = useId()
 
-  // A join link on the home page is about to open the lobby; wait for it there.
-  const calm =
-    (pathname === '/' && !new URLSearchParams(search).has('pin')) ||
-    pathname === '/results' ||
-    (pathname === '/lobby' && session?.role === 'player')
+  // A join link on the home page is about to open a game; the card waits for its results.
+  const calm = (pathname === '/' && !new URLSearchParams(search).has('pin')) || pathname === '/results'
   const visible = due && calm && !done
 
   useEffect(() => {
