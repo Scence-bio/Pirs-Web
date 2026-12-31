@@ -665,6 +665,39 @@ html.kb-open .join-hero {
   margin-bottom: 0.5rem;
 }
 
+.maker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem 1.1rem;
+  margin-top: auto;
+  padding-top: 2rem;
+  color: #fff;
+}
+
+.maker a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.maker a:hover,
+.maker b span {
+  color: var(--accent);
+}
+
+.maker-bracket {
+  stroke: var(--accent);
+}
+
+html.kb-open .maker {
+  display: none;
+}
+
 .home-top {
   display: flex;
   justify-content: space-between;

@@ -9,6 +9,7 @@ import { loadLobbyPage, preloadRoutes } from '../routes'
 import { localize, normalizeDigits, shortNickname, textDir, toEasternDigits } from '../utils/format'
 import BrandMark from '../components/BrandMark'
 import LangSwitch from '../components/LangSwitch'
+import Maker from '../components/Maker'
 import MakerIcon from '../components/MakerIcon'
 import ProfileMenu from '../components/ProfileMenu'
 import UserText from '../components/UserText'
@@ -463,6 +464,8 @@ export default function HomePage() {
           </div>
         </section>
       )}
+
+      <Maker />
     </div>
   )
 }
