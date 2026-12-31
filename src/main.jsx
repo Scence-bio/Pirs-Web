@@ -6,6 +6,7 @@ import { markDeviceClass } from './lib/adaptive'
 import { getDb, prefetchDb } from './lib/firebase'
 import { startFonts } from './lib/fonts'
 import { idle } from './lib/idle'
+import { leaveEarlierAddress } from './lib/newAddress'
 import { loadSession } from './lib/session'
 import { afterSettled, markSettled } from './lib/settle'
 
@@ -89,10 +90,13 @@ afterSettled(() =>
   }),
 )
 
-const root = document.getElementById('root')
-root.replaceChildren()
-createRoot(root).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
-)
+leaveEarlierAddress().then((leaving) => {
+  if (leaving) return
+  const root = document.getElementById('root')
+  root.replaceChildren()
+  createRoot(root).render(
+    <StrictMode>
+      <App />
+    </StrictMode>,
+  )
+})
