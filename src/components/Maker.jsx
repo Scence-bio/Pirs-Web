@@ -12,7 +12,7 @@ export default function Maker() {
           Bio<span>Dev</span>
         </b>
       </a>
-      <a href="tel:+9647704692000" dir="ltr">
+      <a href="https://wa.me/9647704692000" target="_blank" rel="noopener" dir="ltr">
         0770 469 2000
       </a>
     </footer>
