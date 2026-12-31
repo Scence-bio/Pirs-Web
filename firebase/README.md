@@ -84,6 +84,6 @@ VITE_FIRESTORE_EMULATOR=127.0.0.1:8080
 2. Authentication → Email/Password + Google
 3. Firestore Database، پاشان `firebase deploy --only firestore:rules`
 4. Web app → config بۆ `.env` (لە `.env.example` ببینە)
-5. Authentication → Settings → Authorized domains: `localhost` و `scence-bio.github.io`
+5. Authentication → Settings → Authorized domains: `localhost`، `pirs.biio.dev` و `scence-bio.github.io`
 
 بۆ GitHub Pages: هەمان `VITE_FIREBASE_*` وەک Secrets دابنێ و لە کاتی بیلددا تێیان بکە.

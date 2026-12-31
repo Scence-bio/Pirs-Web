@@ -38,4 +38,4 @@ npm run dev
 
 یاساکانی Firebase بە پووش نانێردرێن؛ ئەگەر گۆڕاون، پێش پووشکردن بیاننێرە (بڕوانە `firebase/README.md`). `npm run deploy:pages` لە ماکەکەتەوە هێشتا کار دەکات و هەمان لقی `gh-pages` نوێ دەکاتەوە.
 
-**https://scence-bio.github.io/Pirs-Web/**
+**https://pirs.biio.dev**

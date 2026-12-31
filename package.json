@@ -8,8 +8,8 @@
     "build": "vite build",
     "lint": "oxlint",
     "preview": "vite preview",
-    "deploy:check": "GITHUB_PAGES=1 npm run build && vite preview --base /Pirs-Web/",
-    "deploy:pages": "GITHUB_PAGES=1 npm run build && npx gh-pages -d dist -m \"Deploy Pirs\""
+    "deploy:check": "npm run build && vite preview",
+    "deploy:pages": "npm run build && cp dist/index.html dist/404.html && npx gh-pages -d dist -m \"Deploy Pirs\""
   },
   "dependencies": {
     "@fontsource-variable/geist": "^5.3.0",

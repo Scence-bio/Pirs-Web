@@ -2,12 +2,7 @@ import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
 import { defineConfig } from 'vite'
 
-const isPages = process.env.GITHUB_PAGES === '1' || process.env.CI === 'true'
-const base = isPages ? '/Pirs-Web/' : '/'
-
 export default defineConfig({
-  // Local: `/`. GitHub Pages / CI / explicit deploy: `/Pirs-Web/`
-  base,
   plugins: [
     react(),
     VitePWA({
@@ -18,7 +13,7 @@ export default defineConfig({
       includeAssets: ['favicon.svg'],
       includeManifestIcons: false,
       manifest: {
-        id: base,
+        id: '/',
         name: 'پرس — یاریی پرسیار',
         short_name: 'پرس',
         description: 'پرس — یاریی پرسیار. کویز، کۆد، تایمەر و لیدەربۆرد.',
@@ -29,8 +24,8 @@ export default defineConfig({
         display: 'standalone',
         display_override: ['standalone', 'minimal-ui'],
         orientation: 'any',
-        start_url: base,
-        scope: base,
+        start_url: '/',
+        scope: '/',
         categories: ['games', 'education', 'entertainment'],
         icons: [
           {
@@ -71,6 +66,7 @@ export default defineConfig({
           'icons/**',
           'icons.svg',
           'brand-logo.png',
+          'google*.html',
           '**/firebase-*.js',
           '**/fontFaces-*.js',
           '**/CreateQuizPage-*.js',
@@ -82,8 +78,8 @@ export default defineConfig({
           '**/quizDocx-*.js',
           '**/quizDocxImport-*.js',
         ],
-        navigateFallback: `${base}index.html`,
-        navigateFallbackDenylist: [/^\/api/],
+        navigateFallback: '/index.html',
+        navigateFallbackDenylist: [/^\/api/, /\.(?:html|xml|txt)$/],
         // Firebase's own traffic matches no route, so it bypasses the worker
         // entirely: a live game connection gains nothing from a stop on the way.
         runtimeCaching: [
