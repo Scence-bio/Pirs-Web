@@ -1,10 +1,12 @@
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
 import { defineConfig } from 'vite'
+import earlierVersions, { earlierFiles } from './scripts/earlierVersions.js'
 
 export default defineConfig({
   plugins: [
     react(),
+    earlierVersions(),
     VitePWA({
       registerType: 'autoUpdate',
       injectRegister: false,
@@ -77,6 +79,7 @@ export default defineConfig({
           '**/ResultsPage-*.js',
           '**/quizDocx-*.js',
           '**/quizDocxImport-*.js',
+          ...earlierFiles,
         ],
         navigateFallback: '/index.html',
         navigateFallbackDenylist: [/^\/api/, /\.(?:html|xml|txt)$/],
